@@ -1,3 +1,4 @@
+import { groveBlocked } from "../../../shared/layout";
 import type Phaser from "phaser";
 import type { Pet } from "../../../shared/pets";
 
@@ -228,11 +229,15 @@ export class Companion {
       return;
     }
 
-    let tx = x + (x > 297 ? -14 : 14);
-    let ty = Math.min(175, y + (seated && y < 110 ? -4 : 3));
+    let tx = x + (x > (this.outside ? 600 : 297) ? -14 : 14);
+    let ty = this.outside ? y - (seated ? 10 : 1) : Math.min(175, y + (seated && y < 110 ? -4 : 3));
+    if (this.outside && groveBlocked(tx, ty)) {
+      tx = x;
+      ty = seated ? y - 13 : y;
+    }
     const t = this.time;
     this.sleeping = !this.moving && (seated || !!this.buddy) && t % 32 < 16;
-    if (this.buddy && (this.sleeping || (pet === "chick" && this.buddy.pet === "chick"))) {
+    if (!this.outside && this.buddy && (this.sleeping || (pet === "chick" && this.buddy.pet === "chick"))) {
       tx = (x + this.buddy.x) / 2 + this.side * 7;
       ty = Math.min(174, (y + this.buddy.y) / 2 + 8);
     } else if (!this.outside && !seated && pet === "frog" && t % 55 < 7) {

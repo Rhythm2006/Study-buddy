@@ -40,3 +40,16 @@ test("the grove preserves every seat and gives each player a reachable path", ()
     assert.ok(Math.hypot(stand.x - x, stand.y - y) < 27);
   }
 });
+
+import { groveBlocked, PONDS } from "../shared/layout.ts";
+test("both docks connect to the main path and keep walkers out of the ponds", () => {
+  for (const x of PONDS) {
+    assert.ok(groveBlocked(x, 276));
+    assert.ok(groveBlocked(x + 60, 245));
+    assert.equal(groveBlocked(x, 350), false);
+  }
+  for (const { stand } of GROVE_SEATS) {
+    for (let y = Math.min(174, stand.y); y <= Math.max(174, stand.y); y++)
+      assert.equal(groveBlocked(stand.x, y), false);
+  }
+});

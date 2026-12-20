@@ -1,5 +1,5 @@
-import { GROVE_BOUNDS, GROVE_SEATS } from "../../../shared/layout";
-import { groveImage } from "../art/grove";
+import { groveBlocked, GROVE_BOUNDS, GROVE_SEATS } from "../../../shared/layout";
+
 import { Life } from "../life";
 import { Companion } from "../art/pets";
 import { petChoice, type Pet } from "../../../shared/pets";
@@ -365,6 +365,10 @@ export class RoomScene extends Phaser.Scene {
     kb.once("keydown", wake);
 
     // discrete actions listen to keydown so quick taps are never dropped between frames
+    kb.on("keydown-F", (ev: KeyboardEvent) => {
+      if (!ev.repeat && !this.typing() && this.outside && this.me.seat !== null && this.me.seat >= 2)
+        this.doEmote("🐟");
+    });
     kb.on("keydown-E", (ev: KeyboardEvent) => {
       if (ev.repeat || this.typing()) return;
       if (this.me.seat !== null) this.standUp();
@@ -485,7 +489,6 @@ export class RoomScene extends Phaser.Scene {
     this.me.moving = false;
     this.pendingSeatUntil = performance.now() + 500;
     if (this.net.online) {
-      this.net.send({ t: "move", x: stand.x, y: stand.y, dir: this.me.dir, moving: false });
       this.net.send({ t: "stand" });
     } else {
       this.seats[seat] = null;
@@ -523,7 +526,7 @@ export class RoomScene extends Phaser.Scene {
       this.indoors.forEach(obj => {
         if ("visible" in obj) obj.visible = !outside;
       });
-      this.game.canvas.style.backgroundImage = outside ? `url("${groveImage.src}")` : "";
+
       document.getElementById("grove-books")!.hidden = !outside;
       this.shelfHover = false;
       this.pendingSeatUntil = 0;
@@ -648,12 +651,15 @@ export class RoomScene extends Phaser.Scene {
     this.shelf.updateTimer(onBreak);
     this.reader.setBreakActive(onBreak);
     this.handleInput(dt);
+    const ox = this.outside ? Phaser.Math.Clamp(Math.round(this.me.x) - 160, 0, 320) : 0;
+    const oy = this.outside ? Phaser.Math.Clamp(Math.round(this.me.y) - 90, 0, 220) : 0;
+    this.cameras.main.setScroll(ox, oy);
     this.updateMe(dt);
     this.updateRemotes(dt);
     if (!this.outside) this.updateMugs();
     const companions=new Map([[this.me.id,this.companion]]);
     for(const r of this.remotes.values())companions.set(r.id,r.companion);
-    this.life.draw(this.serverNow(),companions);
+    this.life.draw(this.serverNow(), companions, ox, oy);
     if(onBreak)this.life.corner.reveal();
     if (!this.outside) {
       this.updateWeather(dt, time);
@@ -760,6 +766,7 @@ export class RoomScene extends Phaser.Scene {
   }
 
   private blocked(x: number, y: number) {
+    if (this.outside) return groveBlocked(x, y);
     // feet collision box: 8 wide, 5 tall
     for (const b of BLOCKERS) {
       if (x + 4 > b.x && x - 4 < b.x + b.w && y > b.y && y - 5 < b.y + b.h) return true;
@@ -767,12 +774,18 @@ export class RoomScene extends Phaser.Scene {
     return false;
   }
 
+  private restingFrame() {
+    return 12 + (matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 :
+      [0, 1, 0, 2][Math.floor(this.serverNow() / 360) % 4]);
+  }
+
   private updateMe(dt: number) {
     this.companion.follow(this.pet, this.me.x, this.me.y, this.me.seat !== null, dt);
     const m = this.me;
     const frame =
       m.seat !== null ? charFrame(m.dir, false, 0) : charFrame(m.dir, m.moving, Math.floor(m.anim));
-    this.meSprite.setFrame(frame);
+    this.meSprite.setFrame(this.outside && m.seat !== null ? this.restingFrame() : frame);
+    this.meShadow.setVisible(!this.outside || m.seat === null);
     this.meSprite.setPosition(m.x, m.y);
     this.meSprite.setDepth(m.y + (m.seat !== null ? 0.2 : 0));
     this.meShadow.setPosition(m.x, m.y - 1);
@@ -793,7 +806,8 @@ export class RoomScene extends Phaser.Scene {
       }
       const moving = r.seat === null && (r.moving || Math.abs(dx) + Math.abs(dy) > 0.6);
       if (moving) r.phase += dt * 9;
-      r.sprite.setFrame(charFrame(r.dir, moving, Math.floor(r.phase)));
+      r.shadow.setVisible(!this.outside || r.seat === null);
+      r.sprite.setFrame(this.outside && r.seat !== null ? this.restingFrame() : charFrame(r.dir, moving, Math.floor(r.phase)));
       r.sprite.setPosition(r.rx, r.ry);
       r.companion.follow(r.pet, r.rx, r.ry, r.seat !== null, dt);
       r.sprite.setDepth(r.ry + (r.seat !== null ? 0.2 : 0));
@@ -872,8 +886,8 @@ export class RoomScene extends Phaser.Scene {
     const near = this.nearestFreeSeat() !== -1;
     if (this.outside) {
       this.hud.setHint(this.me.seat !== null
-        ? "E to stand · Space to focus · 1–4 to react"
-        : near ? "E to sit under the blossoms" : "Walk along the path to a free spot");
+        ? this.me.seat >= 2 ? "F to feed koi · E to stand · Space to focus" : "E to stand · Space to focus · 1–4 to react"
+        : near ? "E to sit together" : "WASD to roam · Lotus west · Bench north · Koi east");
       return;
     }
     const nearShelf = this.me.seat === null && !near && this.nearBookshelf();
@@ -950,6 +964,8 @@ export class RoomScene extends Phaser.Scene {
       reading: this.readingTitle,
       me: true,
     });
-    return list;
+    const { scrollX, scrollY } = this.cameras.main;
+    return list.map(p => ({ ...p, x: p.x - scrollX, y: p.y - scrollY }))
+      .filter(p => p.x >= 0 && p.x <= 320 && p.y >= 0 && p.y <= 200);
   }
 }

@@ -176,7 +176,7 @@ export class Corner {
       chair.dataset.theme = s.home.theme;
       Array.from(chair.options).slice(1).forEach((option,i)=>{
         option.dataset.indoor ??= option.text;
-        option.text = outside ? (i < 3 ? "Bench " + (i + 1) : "Grass " + (i - 2)) : option.dataset.indoor;
+        option.text = outside ? (i < 2 ? "Bench " + (i + 1) : i < 5 ? "Lotus dock " + (i - 1) : "Koi dock " + (i - 4)) : option.dataset.indoor;
       });
     }
     const { hour, weather } = climate(s.now, s.home.offset ?? 0);

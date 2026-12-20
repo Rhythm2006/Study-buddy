@@ -14,6 +14,7 @@ export class Life {
   back: Phaser.Textures.CanvasTexture;
   front: Phaser.Textures.CanvasTexture;
   effects: { gift: Delivery; at: number }[] = [];
+  private wasOutside = false;
   lastFrame = 0;
   event = "";
   wave = () => {};
@@ -49,14 +50,15 @@ export class Life {
       if (s.players.some((p) => !prev.players.some((old) => old.id === p.id))) this.wave();
     }
   }
-  draw(now: number, companions: Map<string, Companion>) {
-    if (now - this.lastFrame < 65) return;
+  draw(now: number, companions: Map<string, Companion>, ox: number, oy: number) {
+    if (now - this.lastFrame < 65 && this.corner.snapshot?.home.theme !== "sakura" && !this.wasOutside) return;
     this.lastFrame = now;
     const s = this.corner.snapshot,
       t = now / 1000;
     const home = s?.home ?? newHome();
     const outside = home.theme === "sakura";
-    if (outside) grove(this.back.context, now);
+    this.wasOutside = outside;
+    if (outside) grove(this.back.context, now, ox, oy, s?.players ?? []);
     else backdrop(this.back.context, now, home);
     this.back.refresh();
     const c = this.front.context;
@@ -72,6 +74,8 @@ export class Life {
       if (this.event !== event) this.corner.toast("A paper plane says “One small step counts.”");
     }
     this.event = event;
+    c.save();
+    c.translate(-ox, -oy);
     const chair = (outside ? GROVE_SEATS : SEATS)[this.corner.seat];
     if (chair && !s?.seats[this.corner.seat]) glow(chair.x, chair.y, 12, "#ffe89280");
     if (s) {
@@ -142,6 +146,7 @@ export class Life {
         return age < 24;
       });
     }
+    c.restore();
     this.front.refresh();
   }
 }

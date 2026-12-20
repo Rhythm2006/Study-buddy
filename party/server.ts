@@ -3,7 +3,7 @@ import { petChoice } from "../shared/pets";
 import { servePdf, storePdf, deletePdf } from "./pdf";
 import { getServerByName, routePartykitRequest, Server } from "partyserver";
 import type { Connection } from "partyserver";
-import { GROVE_SEATS, GROVE_BOUNDS, SEATS, WALK_BOUNDS, type Dir } from "../shared/layout";
+import { groveBlocked, GROVE_SEATS, GROVE_BOUNDS, SEATS, WALK_BOUNDS, type Dir } from "../shared/layout";
 import type {
   ClientMsg,
   PlayerState,
@@ -225,7 +225,7 @@ export class StudyRoom extends Server<Env> {
                 const { x, y, dir } = this.layout[player.seat];
                 Object.assign(player, { x, y, dir });
               } else {
-                player.x = Math.max(GROVE_BOUNDS.minX, player.x);
+                player.x = clamp(player.x, GROVE_BOUNDS.minX, WALK_BOUNDS.maxX);
                 player.y = msg.theme === "sakura" ? 174 : 162;
               }
               player.moving = false;
@@ -255,8 +255,11 @@ export class StudyRoom extends Server<Env> {
           DIRS.includes(msg.dir)
         ) {
           const bounds = this.home.theme === "sakura" ? GROVE_BOUNDS : WALK_BOUNDS;
-          p.x = clamp(msg.x, bounds.minX, bounds.maxX);
-          p.y = clamp(msg.y, bounds.minY, bounds.maxY);
+          const x = clamp(msg.x, bounds.minX, bounds.maxX);
+          const y = clamp(msg.y, bounds.minY, bounds.maxY);
+          if (this.home.theme === "sakura" && groveBlocked(x, y)) break;
+          p.x = x;
+          p.y = y;
           p.dir = msg.dir;
           p.moving = !!msg.moving;
         }
@@ -281,6 +284,7 @@ export class StudyRoom extends Server<Env> {
       }
       case "stand": {
         if (p.seat === null) break;
+        Object.assign(p, this.layout[p.seat].stand);
         this.seats[p.seat] = null;
         p.seat = null;
         p.emote = null;
