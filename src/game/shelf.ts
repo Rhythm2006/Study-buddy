@@ -1,3 +1,4 @@
+import { loadPdfJs } from "./pdf-source";
 import {
   MAX_AUTHOR,
   MAX_BOOK_BYTES,
@@ -23,6 +24,7 @@ import {
 } from "./library";
 
 export interface ShelfBook {
+  size: number;
   id: string;
   title: string;
   author: string;
@@ -151,6 +153,7 @@ export class Shelf {
   }
 
   open() {
+    void loadPdfJs().catch(() => {}); // retry on Read if preloading fails
     this.viewer = "list";
     this.detailId = null;
     this.detail = null;

@@ -1,8 +1,9 @@
 import type { PDFDocumentProxy, RenderTask } from "pdfjs-dist";
-import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
-import { ApiError, downloadBook } from "./library";
+import { openPdf } from "./pdf-source";
+import { ApiError, bookUrl } from "./library";
 
 export interface ReaderBook {
+  size: number;
   id: string;
   title: string;
   author: string;
@@ -57,7 +58,7 @@ export class Reader {
   /** the pdf.js loading task (owns the worker port + document lifetime in v6) */
   private task: LoadingTask | null = null;
   private renderTask: RenderTask | null = null;
-  private pdfjs: PdfJs | null = null;
+  private controller: AbortController | null = null;
   private page = 1;
   private zoom = 1;
   private seq = 0;
@@ -103,15 +104,23 @@ export class Reader {
     window.addEventListener("keydown", this.onKey, true);
 
     try {
-      if (!this.pdfjs) {
-        const mod = await import("pdfjs-dist");
-        mod.GlobalWorkerOptions.workerSrc = workerUrl;
-        this.pdfjs = mod;
+      const controller = new AbortController();
+      this.controller = controller;
+      const task = await openPdf(
+        bookUrl(room, book.id), book.size, controller,
+        error => {
+          if (seq === this.seq) this.showError(error);
+        },
+        loaded => {
+          if (seq === this.seq) {
+            this.statusEl.textContent = `opening book… ${Math.ceil(loaded / 1024)} of ${Math.ceil(book.size / 1024)} KB loaded`;
+          }
+        },
+      );
+      if (seq !== this.seq) {
+        void task.destroy().catch(() => {});
+        return;
       }
-      const bytes = await downloadBook(room, book.id);
-      if (seq !== this.seq) return;
-
-      const task = this.pdfjs.getDocument({ data: bytes });
       this.task = task;
       const doc = await task.promise;
       if (seq !== this.seq) {
@@ -152,6 +161,8 @@ export class Reader {
 
   /** cancel any in-flight render and release the pdf.js document/worker */
   private teardown() {
+    this.controller?.abort();
+    this.controller = null;
     if (this.renderTask) {
       try {
         this.renderTask.cancel();
@@ -202,8 +213,14 @@ export class Reader {
       }
       this.renderTask = null;
     }
-    const page = await doc.getPage(this.page);
-    if (!this.doc || this.page !== page.pageNumber) return;
+    let page;
+    try {
+      page = await doc.getPage(this.page);
+    } catch (error) {
+      if (this.doc === doc) this.showError(error);
+      return;
+    }
+    if (this.doc !== doc || this.page !== page.pageNumber) return;
 
     const base = page.getViewport({ scale: 1 });
     const available = Math.max(280, Math.min(this.viewEl.clientWidth - 28 || FALLBACK_WIDTH, 920));
@@ -230,8 +247,11 @@ export class Reader {
       if (name !== "RenderingCancelledException") console.warn("pdf page render failed", err);
     }
     if (this.renderTask === task) this.renderTask = null;
-    if (!this.doc || this.page !== page.pageNumber) return;
+    if (this.doc !== doc || this.page !== page.pageNumber) return;
     this.updatePages();
+    if (this.breakActive && this.page < doc.numPages) {
+      void doc.getPage(this.page + 1).catch(() => {});
+    }
   }
 
   private updatePages() {
@@ -249,6 +269,7 @@ export class Reader {
   }
 
   private showError(err: unknown) {
+    this.seq += 1;
     this.teardown();
     this.canvas.classList.add("hidden");
     this.setControls(false);

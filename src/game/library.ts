@@ -120,24 +120,8 @@ export async function deleteBook(room: string, bookId: string, name: string): Pr
   });
 }
 
-/** fetches the PDF bytes; the server refuses unless the shared timer is on a break */
-export async function downloadBook(room: string, bookId: string): Promise<ArrayBuffer> {
-  let res: Response;
-  try {
-    res = await fetch(`${base(room)}/${encodeURIComponent(bookId)}/file`);
-  } catch {
-    throw new ApiError("the room server is unreachable", 0);
-  }
-  if (!res.ok) {
-    let data: { error?: string; code?: string } | null = null;
-    try {
-      data = (await res.json()) as { error?: string; code?: string };
-    } catch {
-      /* not json */
-    }
-    throw new ApiError(data?.error || "couldn't open the book", res.status, data?.code);
-  }
-  return res.arrayBuffer();
+export function bookUrl(room: string, bookId: string) {
+  return `${base(room)}/${encodeURIComponent(bookId)}/file`;
 }
 
 export interface UploadInput {

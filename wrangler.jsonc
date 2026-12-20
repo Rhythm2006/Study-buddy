@@ -17,6 +17,7 @@
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["StudyRoom"] }],
 
-  // PDF bytes for the room bookshelf (KV: 25 MB per value, free plan friendly)
+  "r2_buckets": [{ "binding": "PDFS", "bucket_name": "cozy-study-pdfs" }],
+  // Retain access to existing uploads.
   "kv_namespaces": [{ "binding": "BOOKS", "id": "49e58874df59406393e0f08ae307d1ec" }]
 }

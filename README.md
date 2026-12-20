@@ -118,10 +118,13 @@ shared/
 
 ## Deploying
 
-Deployed on **your own Cloudflare account** (free plan is enough):
+Enable R2 on your Cloudflare account and create the private bucket once before
+deploying this version. Keep the existing BOOKS KV binding for older uploads.
+Local development uses Wrangler's simulated storage and needs no live bucket.
 
 ```bash
 npx wrangler login   # once
+npx wrangler r2 bucket create cozy-study-pdfs  # once per account
 npm run deploy       # typecheck + vite build + wrangler deploy
 ```
 
@@ -141,3 +144,16 @@ The Durable Object class migration is declared in `wrangler.jsonc`
 To host the client separately (Netlify, Vercel, Cloudflare Pages…) while the
 rooms stay on Workers, build with `VITE_PARTY_HOST=cozy-study.cozy-study.workers.dev`
 so the client connects to that room host instead of its own origin.
+
+## PDF delivery
+
+The Worker checks the room timer and catalogue on every PDF GET and HEAD.
+New uploads use the private PDFS bucket. Existing KV books keep their IDs,
+ratings and notes. KV reads a whole object internally to serve each slice.
+To migrate an older book, copy its bytes to R2 under the same
+`rooms/<room>/<bookId>.pdf` key and verify the bytes before retiring the KV copy.
+Keep the R2 binding when rolling back so newer uploads remain accessible.
+
+The reader requests 256 KiB chunks on demand and keeps the last book's
+chunks in tab memory. Reopening checks permission with HEAD before reuse.
+Run `node --test tests/pdf.test.mjs` with Node 24 to check range handling.
