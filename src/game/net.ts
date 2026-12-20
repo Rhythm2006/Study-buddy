@@ -46,7 +46,11 @@ export class Net {
       this.send({ t: "hello", ...this.hello, ...this.extras });
     });
     socket.addEventListener("close", (event) => {
-      if (event.code === 4003) {socket.close(); location.replace("/");return;}
+      if (event.code === 4003) {
+        socket.close();
+        location.replace(event.reason === "Already in room" ? "/?duplicate=1" : "/");
+        return;
+      }
       this.setStatus("connecting");
       this.armOfflineTimer();
     });

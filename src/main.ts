@@ -217,6 +217,12 @@ async function start(open = true) {
   clearInterval(refresh);
   const state = await api("home");
   if (!state.user) return login();
+  if (new URLSearchParams(location.search).has("duplicate")) {
+    history.replaceState(null, "", "/");
+    lobby(state);
+    error(new Error("You’re already in this room. Close the other tab or leave on your other device before joining here."));
+    return;
+  }
   if (!requested || !open) return lobby(state);
   let membership: Result;
   try {

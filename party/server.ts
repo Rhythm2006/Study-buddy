@@ -193,7 +193,7 @@ export class StudyRoom extends Server<Env> {
 
   private sendGames() {
     const data = JSON.stringify(this.games.view(Date.now()));
-    for (const c of this.getConnections()) c.send(data);
+    for (const c of this.getConnections()) if (this.players.has(c.id)) c.send(data);
   }
 
   private travel(p: PlayerState, outside: boolean) {
@@ -209,6 +209,7 @@ export class StudyRoom extends Server<Env> {
     Object.assign(p, { x: outside ? 278 : ROOM_GATE.x + 8, y: outside ? 174 : ROOM_GATE.y + 7, moving: false, dir: "down" });
   }
 
+  private activeUsers = new Set<string>();
   private accounts=new Map<string,{id:string,key:string}>();
   private seconds=new Map<string,number>();
   private lastReport=0;
@@ -220,7 +221,7 @@ export class StudyRoom extends Server<Env> {
       totals[uid]=Math.floor(ms/1000);
       this.seconds.set(uid,ms%1000);
     }
-    this.ctx.waitUntil(this.directory.presence(this.name,new Set([...this.accounts.values()].map(a=>a.id)).size,totals));
+    this.ctx.waitUntil(this.directory.presence(this.name,this.activeUsers.size,totals));
   }
   occupancy(){return this.players.size}
   private purged=false;
@@ -249,6 +250,13 @@ export class StudyRoom extends Server<Env> {
     const key=request.headers.get("x-session")??"";
     const user=await this.directory.authorize(key,this.name);
     if(!user||this.purged){conn.close(4003,"Access denied");return}
+    // Claim the account synchronously after authorization, across both areas.
+    if(conn.readyState !== WebSocket.OPEN)return;
+    if(this.activeUsers.has(user.id)){
+      conn.close(4003,"Already in room");
+      return;
+    }
+    this.activeUsers.add(user.id);
     this.accounts.set(conn.id,{id:user.id,key});
     this.players.set(conn.id, {
       id: conn.id,
@@ -362,7 +370,7 @@ export class StudyRoom extends Server<Env> {
         if (privateMail && !text) return;
         const payload = JSON.stringify({ t:"delivery", kind:msg.kind, from:p.id, to:target.id, by:p.name, text } satisfies Delivery);
         for (const conn of this.getConnections()) {
-          if (!privateMail || conn.id === target.id) conn.send(payload);
+          if (this.players.has(conn.id) && (!privateMail || conn.id === target.id)) conn.send(payload);
         }
         return;
       }
@@ -442,6 +450,10 @@ export class StudyRoom extends Server<Env> {
   }
 
   onClose(conn: Connection) {
+    const account = this.accounts.get(conn.id);
+    if (!account) return; // A rejected socket never owned a player or seat.
+    this.activeUsers.delete(account.id);
+    this.moved.delete(conn.id);
     const p = this.players.get(conn.id);
     if (p && p.seat !== null) (this.outside.has(conn.id) ? this.gardenSeats : this.seats)[p.seat] = null;
     this.outside.delete(conn.id);
@@ -495,10 +507,13 @@ export class StudyRoom extends Server<Env> {
     }
     if (this.games.tick(now)) this.sendGames();
     if (this.timer.running && this.timer.mode === "focus") {
-      const studying=new Set<string>();
-      for(const p of this.players.values()) if(p.seat!==null)studying.add(this.accounts.get(p.id)!.id);
-      for(const uid of studying)this.seconds.set(uid,(this.seconds.get(uid)??0)+Math.max(0,Math.min(now,this.timer.endsAt)-this.lastTick));
-      this.focusMs += Math.max(0, Math.min(now,this.timer.endsAt)-this.lastTick) * (this.seats.filter(Boolean).length + this.gardenSeats.filter(Boolean).length);
+      const elapsed = Math.max(0, Math.min(now, this.timer.endsAt) - this.lastTick);
+      for (const p of this.players.values()) {
+        if (p.seat === null) continue;
+        const uid = this.accounts.get(p.id)!.id;
+        this.seconds.set(uid, (this.seconds.get(uid) ?? 0) + elapsed);
+        this.focusMs += elapsed;
+      }
       if (this.focusMs >= 60000) {
         this.home.minutes += Math.floor(this.focusMs / 60000);
         this.focusMs %= 60000;
@@ -519,7 +534,7 @@ export class StudyRoom extends Server<Env> {
         p.emoteAt = 0;
       }
     }
-    if (this.needsSnapshot || changed || now - this.lastFull >= 3000) this.broadcast();
+    if (this.needsSnapshot || changed || now - this.lastFull >= 15000) this.broadcast();
     else if (this.moved.size) this.flushMoves();
   }
 
