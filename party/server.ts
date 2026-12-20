@@ -1,8 +1,10 @@
+import { Directory, SESSION } from "./directory";
+export { Directory };
 import { Games } from "./games";
 import { newHome, themes, gifts, type Delivery, type Home } from "../shared/home";
 import { petChoice } from "../shared/pets";
 import { servePdf, storePdf, deletePdf } from "./pdf";
-import { getServerByName, routePartykitRequest, Server } from "partyserver";
+import { getServerByName, Server } from "partyserver";
 import type { Connection } from "partyserver";
 import { ROOM_GATE, groveBlocked, GROVE_SEATS, GROVE_BOUNDS, SEATS, WALK_BOUNDS, type Dir } from "../shared/layout";
 import type {
@@ -41,7 +43,8 @@ const TICK_MS = 100;
 const DIRS: Dir[] = ["down", "left", "right", "up"];
 
 interface Env {
-  Main: DurableObjectNamespace;
+  Lobby: DurableObjectNamespace<Directory>;
+  Main: DurableObjectNamespace<StudyRoom>;
   BOOKS: KVNamespace;
 }
 
@@ -184,10 +187,50 @@ export class StudyRoom extends Server<Env> {
     Object.assign(p, { x: outside ? 278 : ROOM_GATE.x + 8, y: outside ? 174 : ROOM_GATE.y + 7, moving: false, dir: "down" });
   }
 
-  onConnect(conn: Connection) {
+  private accounts=new Map<string,{id:string,key:string}>();
+  private seconds=new Map<string,number>();
+  private lastReport=0;
+  private get directory(){return this.env.Lobby.getByName("directory")}
+  private report(){
+    this.lastReport=Date.now();
+    const totals:Record<string,number>={};
+    for(const [uid,ms] of this.seconds){
+      totals[uid]=Math.floor(ms/1000);
+      this.seconds.set(uid,ms%1000);
+    }
+    this.ctx.waitUntil(this.directory.presence(this.name,new Set([...this.accounts.values()].map(a=>a.id)).size,totals));
+  }
+  occupancy(){return this.players.size}
+  private purged=false;
+  async hasLegacy(){
+    if(this.purged)return false;
+    return !!(this.bookCount() || await this.ctx.storage.get("home") || await this.ctx.storage.get("timer"));
+  }
+  kick(uid:string){
+    for(const c of this.getConnections())if(this.accounts.get(c.id)?.id===uid)c.close(4003,"Access ended");
+  }
+  async purgeBatch(){
+    if(this.purged)return "done";
+    if(this.players.size)return "busy";
+    const row=this.sql<{id:string;size:number}>`SELECT id,size FROM books LIMIT 1`[0];
+    if(row){
+      await deletePdf(this.env.BOOKS,bookKey(this.name,row.id),row.size);
+      this.sql`DELETE FROM books WHERE id=${row.id}`;
+      return "more";
+    }
+    await this.ctx.storage.deleteAll();
+    this.purged=true;
+    return "done";
+  }
+
+  async onConnect(conn: Connection, {request}: {request:Request}) {
+    const key=request.headers.get("x-session")??"";
+    const user=await this.directory.authorize(key,this.name);
+    if(!user||this.purged){conn.close(4003,"Access denied");return}
+    this.accounts.set(conn.id,{id:user.id,key});
     this.players.set(conn.id, {
       id: conn.id,
-      name: "someone",
+      name: user.name,
       look: Math.floor(Math.random() * 8),
       pet: "none", petName: "", mug: 0,
       x: 160,
@@ -199,6 +242,7 @@ export class StudyRoom extends Server<Env> {
       emoteAt: 0,
       reading: null,
     });
+    this.report();
     this.startLoop();
     this.broadcast();
     conn.send(JSON.stringify(this.games.view(Date.now())));
@@ -212,6 +256,7 @@ export class StudyRoom extends Server<Env> {
     } catch {
       return;
     }
+    if (!msg || typeof msg !== "object") return;
     const p = this.players.get(sender.id);
     if (!p) return;
     const now = Date.now();
@@ -228,7 +273,7 @@ export class StudyRoom extends Server<Env> {
         this.travel(p,msg.outside);
         break;
       case "hello": {
-        p.name = cleanName(msg.name);
+
         p.pet = petChoice(msg.pet);
         p.petName = cleanText(String(msg.petName ?? ""), 16);
         p.mug = Number.isInteger(msg.mug) && msg.mug! >= 0 && msg.mug! < 4 ? msg.mug! : 0;
@@ -237,6 +282,7 @@ export class StudyRoom extends Server<Env> {
           void this.ctx.storage.put("home", this.home);
         }
         p.look = Number.isFinite(msg.look) ? Math.abs(msg.look | 0) % 8 : p.look;
+        this.ctx.waitUntil(this.directory.profile(this.accounts.get(p.id)!.id,p.look,p.pet));
         break;
       }
       case "decorate":
@@ -342,6 +388,8 @@ export class StudyRoom extends Server<Env> {
     if (this.games.leave(conn.id)) this.sendGames();
     this.lastGift.delete(conn.id);
     this.players.delete(conn.id);
+    this.accounts.delete(conn.id);
+    this.report();
     this.pauseIfEmpty();
     if (this.players.size === 0) { this.stopLoop(); this.games = new Games(); }
     this.broadcast();
@@ -374,8 +422,18 @@ export class StudyRoom extends Server<Env> {
 
   tick() {
     const now = Date.now();
+    if(now-this.lastReport>=30000){
+      this.report();
+      for(const c of this.getConnections()){
+        const a=this.accounts.get(c.id);
+        if(a)this.ctx.waitUntil(this.directory.authorize(a.key,this.name).then(u=>{if(!u)c.close(4003,"Access ended")}));
+      }
+    }
     if (this.games.tick(now)) this.sendGames();
     if (this.timer.running && this.timer.mode === "focus") {
+      const studying=new Set<string>();
+      for(const p of this.players.values()) if(p.seat!==null)studying.add(this.accounts.get(p.id)!.id);
+      for(const uid of studying)this.seconds.set(uid,(this.seconds.get(uid)??0)+Math.max(0,Math.min(now,this.timer.endsAt)-this.lastTick));
       this.focusMs += Math.max(0, Math.min(now,this.timer.endsAt)-this.lastTick) * (this.seats.filter(Boolean).length + this.gardenSeats.filter(Boolean).length);
       if (this.focusMs >= 60000) {
         this.home.minutes += Math.floor(this.focusMs / 60000);
@@ -691,7 +749,8 @@ async function readJson(request: Request): Promise<Record<string, unknown>> {
   }
 }
 
-async function handleApi(request: Request, env: Env, url: URL): Promise<Response> {
+type Identity={id:string;name:string};
+async function handleApi(request: Request, env: Env, url: URL,user:Identity): Promise<Response> {
   // /api/rooms/:room/books[/:bookId[/file | /rating | /comments[/:commentId]]]
   const parts = url.pathname
     .split("/")
@@ -719,11 +778,11 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
     /* ---------------- shelf ---------------- */
 
     if (parts.length === 4 && method === "GET") {
-      return json({ books: await stub.listBooks(url.searchParams.get("clientId") ?? "") });
+      return json({ books: await stub.listBooks(user.id) });
     }
 
     if (parts.length === 4 && method === "POST") {
-      return await handleUpload(request, env, stub, roomCode);
+      return await handleUpload(request, env, stub, roomCode,user);
     }
 
     if (!bookId || !BOOK_ID_RE.test(bookId)) return apiError(400, "invalid book id");
@@ -731,14 +790,14 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
     /* ---------------- one book ---------------- */
 
     if (parts.length === 5 && method === "GET") {
-      const detail = await stub.getBookDetail(bookId, url.searchParams.get("clientId") ?? "");
+      const detail = await stub.getBookDetail(bookId, user.id);
       return detail ? json(detail) : apiError(404, "that book isn't on the shelf anymore");
     }
 
     if (parts.length === 5 && method === "DELETE") {
       const body = await readJson(request);
-      const clientId = String(body.clientId ?? "");
-      const res = await stub.removeBook(bookId, clientId, String(body.name ?? ""));
+      const clientId = user.id;
+      const res = await stub.removeBook(bookId, clientId, user.name);
       if (!res.ok) return fail(res.error);
       const key = bookKey(roomCode, bookId);
       await deletePdf(env.BOOKS, key, res.size);
@@ -762,7 +821,7 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
 
     if (parts.length === 6 && tail === "rating" && method === "POST") {
       const body = await readJson(request);
-      const res = await stub.rateBook(bookId, String(body.clientId ?? ""), String(body.name ?? ""), Number(body.stars));
+      const res = await stub.rateBook(bookId, user.id, user.name, Number(body.stars));
       return res.ok ? json(res) : fail(res.error);
     }
 
@@ -772,8 +831,8 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
       const body = await readJson(request);
       const res = await stub.addComment(
         bookId,
-        String(body.clientId ?? ""),
-        String(body.name ?? ""),
+        user.id,
+        user.name,
         Number(body.look ?? 0),
         String(body.body ?? ""),
       );
@@ -784,7 +843,7 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
       const commentId = parts[6];
       if (!BOOK_ID_RE.test(commentId)) return apiError(400, "invalid note id");
       const body = await readJson(request);
-      const res = await stub.removeComment(bookId, commentId, String(body.clientId ?? ""), String(body.name ?? ""));
+      const res = await stub.removeComment(bookId, commentId, user.id, user.name);
       return res.ok ? json({ ok: true }) : fail(res.error);
     }
 
@@ -795,7 +854,7 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
   }
 }
 
-async function handleUpload(request: Request, env: Env, stub: RoomRpc, roomCode: string): Promise<Response> {
+async function handleUpload(request: Request, env: Env, stub: RoomRpc, roomCode: string,user: Identity): Promise<Response> {
   const mb = Math.round(MAX_BOOK_BYTES / (1024 * 1024));
   const len = Number(request.headers.get("content-length") ?? "0");
   if (Number.isFinite(len) && len > MAX_BOOK_BYTES + 512 * 1024) {
@@ -827,9 +886,9 @@ async function handleUpload(request: Request, env: Env, stub: RoomRpc, roomCode:
     bytes[4] === 0x2d; // -
   if (!isPdf) return apiError(415, "only PDF files can go on the shelf");
 
-  const clientId = String(form.get("clientId") ?? "");
+  const clientId = user.id;
   if (!CLIENT_ID_RE.test(clientId)) return apiError(400, "invalid client id");
-  const name = cleanName(form.get("name"));
+  const name = user.name;
   const [clientTitle, clientAuthor] = [
     String(form.get("title") ?? ""),
     String(form.get("author") ?? ""),
@@ -840,6 +899,11 @@ async function handleUpload(request: Request, env: Env, stub: RoomRpc, roomCode:
   const id = `v1-${crypto.randomUUID()}`;
   const key = bookKey(roomCode, id);
   await storePdf(env.BOOKS, key, bytes);
+  const session = sessionKey(request);
+  if (!(await env.Lobby.getByName("directory").authorize(session,roomCode))) {
+    await deletePdf(env.BOOKS,key,bytes.length);
+    return apiError(403,"Room access ended during upload.");
+  }
   const res = await stub.addBook({ id, title, author, uploaderId: clientId, uploaderName: name, size: file.size });
   if (!res.ok) {
     await deletePdf(env.BOOKS, key, bytes.length);
@@ -848,15 +912,33 @@ async function handleUpload(request: Request, env: Env, stub: RoomRpc, roomCode:
   return json(res, 201);
 }
 
+function sessionKey(request:Request){
+  return (request.headers.get("cookie")??"").split(/;\s*/).find(c=>c.startsWith(SESSION+"="))?.slice(SESSION.length+1)??"";
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
-    if (url.pathname === "/api" || url.pathname.startsWith("/api/")) {
-      return handleApi(request, env, url);
+    const origin=request.headers.get("origin");
+    if (origin && origin!==url.origin && !(url.hostname==="localhost" && /^http:\/\/(localhost|127\.0\.0\.1):5173$/.test(origin))) return apiError(403,"Invalid origin");
+    const key=sessionKey(request);
+    const directory=env.Lobby.getByName("directory");
+    if(url.pathname==="/api/lobby"){
+      if(request.method!=="POST"||!request.headers.get("content-type")?.startsWith("application/json"))return apiError(400,"Expected JSON");
+      return directory.fetch(new Request(url,{method:"POST",headers:{"x-session":key,"cf-connecting-ip":request.headers.get("cf-connecting-ip")??"local"},body:JSON.stringify(await readJson(request))}));
     }
-    // routes /parties/main/<room> to the StudyRoom Durable Object named <room>
-    const handled = await routePartykitRequest(request, env);
-    return handled ?? new Response("Not found", { status: 404 });
+    const socket=/^\/parties\/main\/([A-Z0-9]{1,12})$/.exec(url.pathname);
+    const code=socket?.[1]??/^\/api\/rooms\/([A-Z0-9]{1,12})\/books(?:\/|$)/.exec(url.pathname)?.[1];
+    if(!code)return apiError(404,"Unknown route");
+    const user=await directory.authorize(key,code);
+    if(!user)return apiError(403,"Sign in and join this room first.");
+    if(!socket)return handleApi(request,env,url,user as Identity);
+    if(request.headers.get("Upgrade")?.toLowerCase()!=="websocket")return apiError(400,"Expected websocket");
+    url.search="";
+    const ws=new Request(url,request);
+    ws.headers.set("x-session",key);
+    ws.headers.delete("x-partykit-props");
+    return env.Main.getByName(code).fetch(ws);
   },
 } satisfies ExportedHandler<Env>;
 
