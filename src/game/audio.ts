@@ -1,8 +1,10 @@
+import { Sounds } from "./sounds";
 /**
  * Tiny procedural soundscape: soft rain through a window, plus a chime when a
  * focus/break phase ends. No audio files needed.
  */
 export class Ambience {
+  mix = new Sounds();
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
   private sources: AudioScheduledSourceNode[] = [];
@@ -32,6 +34,7 @@ export class Ambience {
     master.gain.value = this._muted ? 0 : 1;
     master.connect(ctx.destination);
     this.master = master;
+    const rain = this.mix.build(ctx,master);
 
     const sampleRate = ctx.sampleRate;
     const seconds = 4;
@@ -49,7 +52,7 @@ export class Ambience {
     lp.Q.value = 0.5;
     const bodyGain = ctx.createGain();
     bodyGain.gain.value = 0.055;
-    body.connect(lp).connect(bodyGain).connect(master);
+    body.connect(lp).connect(bodyGain).connect(rain);
     body.start();
     this.sources.push(body);
 
@@ -73,7 +76,7 @@ export class Ambience {
     bp.Q.value = 0.7;
     const patterGain = ctx.createGain();
     patterGain.gain.value = 0.014;
-    patter.connect(bp).connect(patterGain).connect(master);
+    patter.connect(bp).connect(patterGain).connect(rain);
     patter.start();
     this.sources.push(patter);
 

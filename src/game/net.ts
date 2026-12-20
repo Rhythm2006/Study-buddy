@@ -1,3 +1,4 @@
+import type { Delivery } from "../../shared/home";
 import type { Pet } from "../../shared/pets";
 import PartySocket from "partysocket";
 import type { LibraryEvent } from "../../shared/books";
@@ -11,6 +12,12 @@ export class Net {
   private hello = { name: "someone", look: 0, pet: "none" as Pet };
 
   status: NetStatus = "connecting";
+  onDelivery: (message: Delivery) => void = () => {};
+  private extras = { petName: "", mug: 0, offset: new Date().getTimezoneOffset() };
+  personalize(petName:string, mug:number) {
+    this.extras = { ...this.extras, petName, mug };
+    this.send({t:"hello", ...this.hello, ...this.extras});
+  }
   onSnapshot: (s: Snapshot) => void = () => {};
   onStatus: (s: NetStatus) => void = () => {};
   onLibrary: (ev: LibraryEvent) => void = () => {};
@@ -32,7 +39,7 @@ export class Net {
     socket.addEventListener("open", () => {
       this.clearHelloTimer();
       this.setStatus("online");
-      this.send({ t: "hello", ...this.hello });
+      this.send({ t: "hello", ...this.hello, ...this.extras });
     });
     socket.addEventListener("close", () => {
       this.setStatus("connecting");
@@ -46,7 +53,8 @@ export class Net {
       try {
         const msg = JSON.parse(ev.data as string) as ServerMsg;
         if (!msg || typeof msg !== "object") return;
-        if (msg.t === "snapshot") this.onSnapshot(msg);
+        if (msg.t === "delivery") this.onDelivery(msg);
+        else if (msg.t === "snapshot") this.onSnapshot(msg);
         else if (msg.t === "library") this.onLibrary(msg);
       } catch {
         /* ignore malformed frames */
@@ -57,7 +65,7 @@ export class Net {
 
   setHello(name: string, look: number, pet: Pet) {
     this.hello = { name, look, pet };
-    this.send({ t: "hello", ...this.hello });
+    this.send({ t: "hello", ...this.hello, ...this.extras });
   }
 
   send(msg: ClientMsg) {
