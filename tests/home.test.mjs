@@ -32,8 +32,8 @@ test("new rooms start independently and invalid pets are ignored", () => {
 
 import { GROVE_BOUNDS, GROVE_SEATS, SEATS } from "../shared/layout.ts";
 test("the grove preserves every seat and gives each player a reachable path", () => {
-  assert.equal(GROVE_SEATS.length, SEATS.length);
-  assert.equal(new Set(GROVE_SEATS.map(s => s.x)).size, SEATS.length);
+  assert.equal(GROVE_SEATS.length, SEATS.length + 6);
+  assert.equal(new Set(GROVE_SEATS.map(s => s.x)).size, GROVE_SEATS.length);
   for (const { x, y, stand } of GROVE_SEATS) {
     assert.ok(stand.x >= GROVE_BOUNDS.minX && stand.x <= GROVE_BOUNDS.maxX);
     assert.ok(stand.y >= GROVE_BOUNDS.minY && stand.y <= GROVE_BOUNDS.maxY);
@@ -52,4 +52,14 @@ test("both docks connect to the main path and keep walkers out of the ponds", ()
     for (let y = Math.min(174, stand.y); y <= Math.max(174, stand.y); y++)
       assert.equal(groveBlocked(stand.x, y), false);
   }
+});
+
+test("the original bench and grass seats stay connected to the waterfall trail", () => {
+  assert.deepEqual(GROVE_SEATS.slice(0, 8).map(s => [s.x, s.y]), [
+    [109, 169], [129, 169], [149, 169], [184, 174],
+    [211, 174], [238, 174], [265, 174], [292, 174],
+  ]);
+  for (let x = 77; x <= 800; x++) assert.equal(groveBlocked(x, 174), false);
+  assert.equal(groveBlocked(640, 276), true);
+  assert.equal(groveBlocked(640, 320), false);
 });

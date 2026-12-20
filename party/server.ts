@@ -220,7 +220,14 @@ export class StudyRoom extends Server<Env> {
           const switchLayout = (this.home.theme === "sakura") !== (msg.theme === "sakura");
           this.home.theme = msg.theme;
           if (switchLayout) {
+            // Keep original seats and offer returning dock users free indoor chairs.
+            this.seats = this.layout.map((_, i) => this.seats[i] ?? null);
             for (const player of this.players.values()) {
+              if (player.seat !== null && player.seat >= this.layout.length) {
+                const free = this.seats.indexOf(null);
+                player.seat = free < 0 ? null : free;
+                if (free >= 0) this.seats[free] = player.id;
+              }
               if (player.seat !== null) {
                 const { x, y, dir } = this.layout[player.seat];
                 Object.assign(player, { x, y, dir });
