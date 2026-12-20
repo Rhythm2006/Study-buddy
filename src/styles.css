@@ -1317,3 +1317,7 @@ body {
 .pins article.complete{background:#addbc3}
 .pins article:before{content:"";display:block;margin:-12px auto 6px;background:#a44b50;border-radius:50%;width:7px;height:7px}
 .rituals a{display:inline-block;text-decoration:none;margin-right:8px}
+.plate.by-chair { flex-direction: row; max-width: 9vw; }
+.plate.by-chair .name { overflow: hidden; text-overflow: ellipsis; }
+.plate.by-chair .bubble.reading { padding: 0; background: none; border: 0; font-size: 12px; }
+.plate.by-chair .bubble.reading::after { display: none; }

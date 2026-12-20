@@ -1,12 +1,12 @@
 import type { GamePanel } from "./games";
-import { lightMotion } from "./motion";
+import { lightMotion, reducedMotion } from "./motion";
 import { grove, blossoms } from "./art/grove";
 import type Phaser from "phaser";
 import { climate, newHome, type Delivery } from "../../shared/home";
 import { CHESS_TABLES, ROOM_GATE, GROVE_SEATS, SEATS } from "../../shared/layout";
 import type { Snapshot } from "../../shared/protocol";
 import { Corner } from "./corner";
-import { backdrop, brushes, layer, steam } from "./art/hearth";
+import { easel, backdrop, brushes, layer, steam } from "./art/hearth";
 import type { Companion } from "./art/pets";
 import type { Net } from "./net";
 import type { Ambience } from "./audio";
@@ -72,7 +72,10 @@ export class Life {
     this.lastY = oy;
     this.wasOutside = outside;
     if (outside) grove(this.back.context, now, ox, oy, s?.players ?? []);
-    else backdrop(this.back.context, now, home);
+    else {
+      backdrop(this.back.context, now, home);
+      easel(this.back.context, Object.values(s?.goals ?? {}));
+    }
     const me = s?.players.find((p) => p.id === s.you);
     if (me && !ox) gate(this.back.context, outside, me.x, me.y, t);
     if (!ox) drawActivities(this.back.context, outside, this.activities);
@@ -99,14 +102,38 @@ export class Life {
         if (!outside && p.seat !== null) {
           steam(c, p.seat, t, p.mug);
           if (p.reading) {
-            const x = p.seat === 6 ? 122 : p.seat === 7 ? 198 : p.x;
-            const y = p.seat < 3 ? 110 : p.seat < 6 ? 127 : 115;
-            box(x - 8, y - 3, 17, 9, "#6e3435");
+            // Orient each spread toward its reader and leave the candle clear.
+            c.save();
+            if (p.seat >= 6) {
+              c.translate(p.seat === 6 ? 119 : 201, 119);
+              c.rotate(p.seat === 6 ? Math.PI / 2 : -Math.PI / 2);
+              c.scale(.74, .78);
+            } else {
+              c.translate(p.x, p.seat < 3 ? 109 : 127);
+              if (p.seat < 3) c.rotate(Math.PI);
+              c.scale(.9, .75);
+            }
+            const x = 0, y = 0;
+            box(x - 9, y - 3, 19, 10, "#4b2933");
+            box(x - 8, y - 3, 17, 9, "#a24b3a");
             for (const dx of [-7, 1]) {
+              box(x + dx, y - 3, 7, 8, "#d5a779");
               box(x + dx, y - 4, 7, 8, "#ffe9b9");
-              for (const row of [-2, 0, 2]) box(x + dx + 1, y + row, 5, 1, "#c59874");
+              for (const row of [-2, 0, 2]) box(x + dx + 1, y + row, 5, 1, "#bd906b");
             }
             box(x, y - 3, 1, 8, "#aa7151");
+            box(x + 2, y + 3, 1, 4, "#ba3d44");
+            const turn = ((frame + p.seat * 953) % 8500) / 900;
+            if (!reducedMotion() && turn < 1) {
+              const angle = turn * Math.PI;
+              const edge = Math.round(7 * Math.cos(angle));
+              const lift = Math.round(4 * Math.sin(angle));
+              for (let i = 0; i <= Math.abs(edge); i++) {
+                const rise = Math.round(lift * i / Math.max(1, Math.abs(edge)));
+                box(x + Math.sign(edge) * i, y - 4 - rise, 1, 8, edge > 0 ? "#fff7da" : "#ead0a4");
+              }
+            }
+            c.restore();
           }
           glow(p.x, p.y - 7, 14, "#ffca6622");
         }

@@ -28,7 +28,7 @@ export const LOOKS: Look[] = [
 const FRAME_W = 16;
 const FRAME_H = 22;
 const DIR_ORDER: Dir[] = ["down", "left", "right", "up"];
-const FRAMES = 15;
+const FRAMES = 23;
 
 interface Ctx2D extends CanvasRenderingContext2D {}
 
@@ -128,7 +128,7 @@ function drawLeft(ctx: Ctx2D, l: Look, step: number) {
   }
 }
 
-/** the full 12-frame walk sheet for a look, drawn to an offscreen canvas */
+/** the walk and seated poses for a look, drawn to an offscreen canvas */
 export function characterSheet(lookIndex: number): HTMLCanvasElement {
   const look = LOOKS[((lookIndex % LOOKS.length) + LOOKS.length) % LOOKS.length];
   const canvas = document.createElement("canvas");
@@ -178,6 +178,39 @@ export function characterSheet(lookIndex: number): HTMLCanvasElement {
     }
     ctx.restore();
   }
+  // Chair poses, with tucked legs and a second frame leaning in to read.
+  DIR_ORDER.forEach((dir, d) => {
+    for (const lean of [0, 1]) {
+      ctx.save();
+      ctx.translate((15 + d * 2 + lean) * FRAME_W, 0);
+      if (dir === "right") {
+        ctx.translate(FRAME_W, 0);
+        ctx.scale(-1, 1);
+      }
+      const side = dir === "right" || dir === "left";
+      ctx.save();
+      ctx.translate(side ? -lean : 0, lean);
+      if (side) drawLeft(ctx, look, 0);
+      else drawFront(ctx, look, 0, dir === "up");
+      ctx.restore();
+      ctx.clearRect(0, 13, 16, 9);
+      if (side) {
+        rect(ctx, 2, 13, 10, 3, look.pants);
+        rect(ctx, 2, 16, 3, 4, look.pants);
+        rect(ctx, 0, 20, 5, 2, look.shoes);
+        rect(ctx, 2, 11 + lean, 6, 2, look.shirtShade);
+        rect(ctx, 0, 11 + lean, 2, 2, look.skin);
+      } else {
+        rect(ctx, 3, 13, 10, 3, look.pants);
+        for (const x of [3,10]) {
+          rect(ctx, x, 16, 3, 3, look.pants);
+          rect(ctx, x, 19, 3, 2, look.shoes);
+          rect(ctx, x === 3 ? 2 : 12, 12 + lean, 2, 2, look.skin);
+        }
+      }
+      ctx.restore();
+    }
+  });
   return canvas;
 }
 

@@ -79,7 +79,6 @@ export class RoomScene extends Phaser.Scene {
   private life!: Life;
   private net = new Net();
   private rituals=new Rituals(this.net);
-  private pins: Phaser.GameObjects.Rectangle[]=[];
   private pondSeat(){
     return this.outside && this.me.seat!==null && this.me.seat>=SEATS.length;
   }
@@ -152,14 +151,7 @@ export class RoomScene extends Phaser.Scene {
 
     this.add.image(0, 0, "room-bg").setOrigin(0, 0).setDepth(0);
 
-    const board=this.add.rectangle(181,38,40,26,0x552d30).setInteractive({useHandCursor:true});
-    this.add.rectangle(181,38,36,22,0xbf8255);
-    this.add.rectangle(181,38,34,20,0x985935);
-    for(let i=0;i<8;i++){
-      const x=169+8*(i%4),y=i<4?33:42;
-      this.pins.push(this.add.rectangle(x,y,6,7,0x81472e));
-      this.add.rectangle(x,y-3,2,2,0xe37964);
-    }
+    const board = this.add.zone(51, 75, 50, 35).setDepth(95).setInteractive({useHandCursor:true});
     board.on("pointerdown",()=>{if(!this.outside&&!this.typing())this.rituals.goals()});
     /* ---------------- furniture ---------------- */
     this.add.image(TABLE_ORIGIN.x, TABLE_ORIGIN.y, "table").setOrigin(0, 0).setDepth(140);
@@ -610,8 +602,6 @@ export class RoomScene extends Phaser.Scene {
       this.pendingSeatUntil = 0;
     }
     this.rituals.sync(s);
-    const notes=Object.values(s.goals??{});
-    this.pins.forEach((pin,i)=>pin.setFillStyle(notes[i]?.done?0x9bdca8:notes[i]?i%2?0xffc5cb:0xffdf92:0x81472e));
     if(!outside || s.seats.indexOf(s.you)<SEATS.length){
       this.rituals.jam=null;
       if(this.rituals.dialog.dataset.page==="music")this.rituals.dialog.close();
@@ -907,6 +897,12 @@ export class RoomScene extends Phaser.Scene {
     return false;
   }
 
+  private seatedFrame(dir: Dir, seat: number) {
+    if (this.outside) return this.restingFrame();
+    const lean = !reducedMotion() && (performance.now() + seat * 711) % 4300 < 900;
+    return 15 + charFrame(dir, false, 0) / 3 * 2 + Number(lean);
+  }
+
   private restingFrame() {
     return 12 + (reducedMotion() ? 0 :
       [0, 1, 0, 2][Math.floor(performance.now() / 360) % 4]);
@@ -917,9 +913,9 @@ export class RoomScene extends Phaser.Scene {
     const m = this.me;
     const frame =
       m.seat !== null ? charFrame(m.dir, false, 0) : charFrame(m.dir, m.moving, Math.floor(m.anim));
-    this.meSprite.setFrame(this.outside && m.seat !== null ? this.restingFrame() : frame);
+    this.meSprite.setFrame(m.seat !== null ? this.seatedFrame(m.dir, m.seat) : frame);
     this.meShadow.setVisible(!this.outside || m.seat === null);
-    this.meSprite.setPosition(m.x, m.y);
+    this.meSprite.setPosition(m.x, m.y + (!this.outside && m.seat !== null ? 4 : 0));
     this.meSprite.setDepth(m.y + (m.seat !== null ? 0.2 : 0));
     this.meShadow.setPosition(m.x, m.y - 1);
     this.meShadow.setDepth(m.y - 0.5);
@@ -940,8 +936,8 @@ export class RoomScene extends Phaser.Scene {
       const moving = r.seat === null && (r.moving || Math.abs(dx) + Math.abs(dy) > 0.6);
       if (moving) r.phase += dt * 9;
       r.shadow.setVisible(!this.outside || r.seat === null);
-      r.sprite.setFrame(this.outside && r.seat !== null ? this.restingFrame() : charFrame(r.dir, moving, Math.floor(r.phase)));
-      r.sprite.setPosition(r.rx, r.ry);
+      r.sprite.setFrame(r.seat !== null ? this.seatedFrame(r.dir, r.seat) : charFrame(r.dir, moving, Math.floor(r.phase)));
+      r.sprite.setPosition(r.rx, r.ry + (!this.outside && r.seat !== null ? 4 : 0));
       r.companion.follow(r.pet, r.rx, r.ry, r.seat !== null, dt);
       r.sprite.setDepth(r.ry + (r.seat !== null ? 0.2 : 0));
       r.shadow.setPosition(r.rx, r.ry - 1);
@@ -1092,7 +1088,7 @@ export class RoomScene extends Phaser.Scene {
   private plateEntries() {
     const list = [];
     for (const r of this.remotes.values()) {
-      list.push({ id: r.id, x: r.rx, y: r.ry, name: r.name, emote: r.emote, reading: r.reading, me: false });
+      list.push({ id: r.id, frontSeat: !this.outside && r.seat !== null && r.seat >= 3 && r.seat <= 5, x: r.rx, y: r.ry, name: r.name, emote: r.emote, reading: r.reading, me: false });
     }
     list.push({
       id: this.me.id || "me",

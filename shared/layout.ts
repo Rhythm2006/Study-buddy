@@ -18,6 +18,7 @@ export const WALK_BOUNDS = { minX: 10, maxX: 310, minY: 70, maxY: 174 };
 
 /** things you cannot walk through (x, y, w, h in room pixels) */
 export const BLOCKERS = [
+  { x: 33, y: 91, w: 36, h: 11 }, // easel feet
   ...CHESS_TABLES.map(({ x, y }) => ({ x: x - 12, y: y - 11, w: 24, h: 17 })), // chess tables
   { x: 114, y: 102, w: 92, h: 38 }, // table
   { x: 18, y: 110, w: 32, h: 30 }, // plant
