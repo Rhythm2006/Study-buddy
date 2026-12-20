@@ -63,7 +63,7 @@ export interface LibraryEvent {
   title: string;
 }
 
-/** immutable PDF key shared by R2 and legacy KV */
+/** base key for PDF bytes in KV */
 export function bookKey(room: string, bookId: string): string {
   return `rooms/${room}/${bookId}.pdf`;
 }

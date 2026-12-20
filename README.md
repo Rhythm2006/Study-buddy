@@ -118,13 +118,11 @@ shared/
 
 ## Deploying
 
-Enable R2 on your Cloudflare account and create the private bucket once before
-deploying this version. Keep the existing BOOKS KV binding for older uploads.
-Local development uses Wrangler's simulated storage and needs no live bucket.
+Keep the existing BOOKS Workers KV binding in wrangler.jsonc. Local development
+uses Wrangler's simulated storage. No additional storage service is required.
 
 ```bash
 npx wrangler login   # once
-npx wrangler r2 bucket create cozy-study-pdfs  # once per account
 npm run deploy       # typecheck + vite build + wrangler deploy
 ```
 
@@ -148,12 +146,16 @@ so the client connects to that room host instead of its own origin.
 ## PDF delivery
 
 The Worker checks the room timer and catalogue on every PDF GET and HEAD.
-New uploads use the private PDFS bucket. Existing KV books keep their IDs,
-ratings and notes. KV reads a whole object internally to serve each slice.
-To migrate an older book, copy its bytes to R2 under the same
-`rooms/<room>/<bookId>.pdf` key and verify the bytes before retiring the KV copy.
-Keep the R2 binding when rolling back so newer uploads remain accessible.
+New book IDs start with `v1-`. The Worker stores one KV value per MiB,
+up to 20 writes per upload. Deletion uses the same number of deletes.
+Monitor KV quotas. New writes can take time to propagate between regions.
+Older UUIDs still use one KV value, so the Worker reads the entire legacy
+object internally even when the browser requests a small range.
 
-The reader requests 256 KiB chunks on demand and keeps the last book's
-chunks in tab memory. Reopening checks permission with HEAD before reuse.
+The browser requests 256 KiB sections on demand. IndexedDB retains the last
+book's fetched sections across restarts. The reader checks the room and timer
+with HEAD before opening cached content. If storage is unavailable it falls
+back to tab memory. Clearing site data removes the local copy. The break
+check controls access through the app and cannot revoke downloaded bytes.
+
 Run `node --test tests/pdf.test.mjs` with Node 24 to check range handling.

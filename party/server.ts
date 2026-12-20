@@ -1,4 +1,4 @@
-import { servePdf } from "./pdf";
+import { servePdf, storePdf, deletePdf } from "./pdf";
 import { getServerByName, routePartykitRequest, Server } from "partyserver";
 import type { Connection } from "partyserver";
 import { SEATS, WALK_BOUNDS, type Dir } from "../shared/layout";
@@ -39,8 +39,6 @@ const DIRS: Dir[] = ["down", "left", "right", "up"];
 
 interface Env {
   Main: DurableObjectNamespace;
-  PDFS: R2Bucket;
-  /** Legacy uploads */
   BOOKS: KVNamespace;
 }
 
@@ -77,6 +75,7 @@ interface BookMeta {
 }
 
 type AddBookResult = { ok: true; book: BookSummary } | { ok: false; error: string };
+type RemoveResult = { ok: true; size: number } | { ok: false; error: string };
 type SimpleResult = { ok: boolean; error?: string };
 
 /**
@@ -444,9 +443,9 @@ export class StudyRoom extends Server<Env> {
     };
   }
 
-  removeBook(bookId: string, clientId: string, byName: string): SimpleResult {
-    const rows = this.sql<{ uploader_id: string; title: string }>`
-      SELECT uploader_id, title FROM books WHERE id = ${bookId}`;
+  removeBook(bookId: string, clientId: string, byName: string): RemoveResult {
+    const rows = this.sql<{ uploader_id: string; title: string; size: number }>`
+      SELECT uploader_id, title, size FROM books WHERE id = ${bookId}`;
     const b = rows[0];
     if (!b) return { ok: false, error: "not-found" };
     const cid = this.safeClientId(clientId);
@@ -457,7 +456,7 @@ export class StudyRoom extends Server<Env> {
     this.sql`DELETE FROM comments WHERE book_id = ${bookId}`;
     this.sql`DELETE FROM books WHERE id = ${bookId}`;
     this.broadcastLibrary("removed", cid, cleanName(byName), b.title);
-    return { ok: true };
+    return { ok: true, size: b.size };
   }
 
   rateBook(
@@ -547,7 +546,7 @@ interface RoomRpc {
   getBookDetail(bookId: string, clientId: string): Promise<BookDetail | null>;
   bookCount(): Promise<number>;
   addBook(meta: BookMeta): Promise<AddBookResult>;
-  removeBook(bookId: string, clientId: string, byName: string): Promise<SimpleResult>;
+  removeBook(bookId: string, clientId: string, byName: string): Promise<RemoveResult>;
   rateBook(
     bookId: string,
     clientId: string,
@@ -642,7 +641,7 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
       const res = await stub.removeBook(bookId, clientId, String(body.name ?? ""));
       if (!res.ok) return fail(res.error);
       const key = bookKey(roomCode, bookId);
-      await Promise.all([env.PDFS.delete(key), env.BOOKS.delete(key)]);
+      await deletePdf(env.BOOKS, key, res.size);
       return json({ ok: true });
     }
 
@@ -656,7 +655,7 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
           : fail(allow.error);
       }
       if (!allow.size) return apiError(404, "missing book size");
-      return await servePdf(request, env.PDFS, env.BOOKS, bookKey(roomCode, bookId), allow.size);
+      return await servePdf(request, env.BOOKS, bookKey(roomCode, bookId), allow.size);
     }
 
     /* ---------------- ratings ---------------- */
@@ -738,12 +737,12 @@ async function handleUpload(request: Request, env: Env, stub: RoomRpc, roomCode:
   const title = cleanText(clientTitle || stripPdfExt(file.name), MAX_TITLE) || "untitled";
   const author = cleanText(clientAuthor, MAX_AUTHOR);
 
-  const id = crypto.randomUUID();
+  const id = `v1-${crypto.randomUUID()}`;
   const key = bookKey(roomCode, id);
-  await env.PDFS.put(key, bytes, { httpMetadata: { contentType: "application/pdf" } });
+  await storePdf(env.BOOKS, key, bytes);
   const res = await stub.addBook({ id, title, author, uploaderId: clientId, uploaderName: name, size: file.size });
   if (!res.ok) {
-    await env.PDFS.delete(key);
+    await deletePdf(env.BOOKS, key, bytes.length);
     return apiError(409, res.error);
   }
   return json(res, 201);

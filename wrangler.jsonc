@@ -17,7 +17,6 @@
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["StudyRoom"] }],
 
-  "r2_buckets": [{ "binding": "PDFS", "bucket_name": "cozy-study-pdfs" }],
-  // Retain access to existing uploads.
+  // PDF parts and legacy uploads.
   "kv_namespaces": [{ "binding": "BOOKS", "id": "49e58874df59406393e0f08ae307d1ec" }]
 }

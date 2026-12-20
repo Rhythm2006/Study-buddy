@@ -1,3 +1,4 @@
+import { cachedRange, saveRange } from "./pdf-cache";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { ApiError } from "./library";
 
@@ -20,6 +21,9 @@ async function fetchPdf(url: string, signal: AbortSignal, range?: string) {
     headers: range ? { Range: range } : {},
     cache: "no-store",
   });
+  if (response.status === 503) {
+    throw new ApiError("book temporarily unavailable — try again in a moment", 503);
+  }
   if (!response.ok) {
     throw new ApiError("couldn't load the book — try again", response.status,
       response.status === 403 ? "break-only" : undefined);
@@ -39,10 +43,17 @@ export async function openPdf(
     cached = { url, size, chunks: new Map() };
   }
   const { chunks } = cached;
+  const cacheKey = `${url}:${size}`;
 
   async function getBytes(begin: number, end: number) {
-    const saved = chunks.get(begin);
-    if (saved?.length === end - begin) return saved.slice();
+    const saved = chunks.get(begin) ?? await cachedRange(cacheKey, begin, end - begin);
+    signal.throwIfAborted();
+    if (saved?.length === end - begin) {
+      // A cold GET checks access itself. A cached open must do so explicitly.
+      if (begin === 0) await fetchPdf(url, signal);
+      chunks.set(begin, saved);
+      return saved.slice();
+    }
     const res = await fetchPdf(url, signal, `bytes=${begin}-${end - 1}`);
     const expected = `bytes ${begin}-${end - 1}/${size}`;
     if (res.status !== 206 || res.headers.get("Content-Range") !== expected) {
@@ -51,6 +62,7 @@ export async function openPdf(
     const bytes = new Uint8Array(await res.arrayBuffer());
     if (bytes.length !== end - begin) throw new ApiError("incomplete book download", 0);
     chunks.set(begin, bytes);
+    void saveRange(cacheKey, begin, bytes);
     return bytes.slice();
   }
 
@@ -62,14 +74,7 @@ export async function openPdf(
     return bytes;
   }
 
-  async function firstChunk() {
-    // The initial GET itself authorizes cold opens. A cache hit still needs
-    // a fresh server check for deletion and break access before any reuse.
-    if (chunks.has(0)) await fetchPdf(url, signal);
-    return read(0, Math.min(CHUNK, size));
-  }
-
-  const [pdf, first] = await Promise.all([loadPdfJs(), firstChunk()]);
+  const [pdf, first] = await Promise.all([loadPdfJs(), read(0, Math.min(CHUNK, size))]);
   signal.throwIfAborted();
   if (first.length === size) return pdf.getDocument({ data: first });
 
