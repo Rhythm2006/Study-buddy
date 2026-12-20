@@ -45,7 +45,8 @@
             <button class="btn ghost" id="grove-books" hidden>bookshelf</button>
             <button class="btn ghost" id="enable-motion" hidden>Enable animations</button>
             <button class="btn ghost" id="gate">🌸 Sakura gate</button>
-            <button class="btn ghost" id="games">♞ Games</button>
+            <button class="btn primary" id="activity" hidden></button>
+            <button class="btn ghost" id="chat-open">Chat ↵</button>
             <button class="btn ghost" id="cozy-open">cozy corner</button>
             <div id="emotes" class="emotes">
               <button class="btn ghost emote" data-emote="👋" title="wave">👋</button>
@@ -157,6 +158,7 @@
         </div>
       </div>
 
+      <form id="nearby" hidden><input id="say" aria-label="Nearby chat" maxlength="120" autocomplete="off" placeholder="Say something nearby…"><button class="btn primary">Send</button><button type="button" class="btn ghost" id="dismiss-chat">×</button></form>
       <div id="toast" class="toast" role="status" aria-live="polite"></div>
     </div>
     <script type="module" src="/src/main.ts"></script>

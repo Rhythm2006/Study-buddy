@@ -9,6 +9,7 @@ export interface Seat {
   stand: { x: number; y: number };
 }
 
+export const CHESS_TABLES = [74, 250];
 export const ROOM_W = 320;
 export const ROOM_H = 180;
 export const ROOM_GATE = { x: 15, y: 68 } as const;
@@ -17,6 +18,7 @@ export const WALK_BOUNDS = { minX: 10, maxX: 310, minY: 70, maxY: 174 };
 
 /** things you cannot walk through (x, y, w, h in room pixels) */
 export const BLOCKERS = [
+  ...CHESS_TABLES.map((x) => ({ x: x - 12, y: 106, w: 24, h: 17 })), // chess tables
   { x: 114, y: 102, w: 92, h: 38 }, // table
   { x: 18, y: 110, w: 32, h: 30 }, // plant
   { x: 284, y: 118, w: 22, h: 28 }, // lamp
@@ -56,7 +58,7 @@ export const GROVE_BOUNDS = { minX: 77, maxX: 931, minY: 110, maxY: 374 };
 export function groveBlocked(x: number, y: number) {
   if (x < TRAIL) return y < 169 || y > 176;
   if (Math.abs(x - 640) < 52 && y >= 209 && y <= 304) return true;
-  return PONDS.some(cx => {
+  return PONDS.some((cx) => {
     if (Math.abs(x - cx) <= 46 && y <= 252) return false;
     return ((x - cx) / 107) ** 2 + ((y - 276) / 67) ** 2 < 1;
   });
@@ -65,9 +67,23 @@ export function groveBlocked(x: number, y: number) {
 // Preserve indoor seat IDs when the room switches themes.
 export const GROVE_SEATS: Seat[] = [
   ...[109, 129, 149, 184, 211, 238, 265, 292].map((x, i): Seat => ({
-    x, y: i < 3 ? 169 : 174, dir: "down", stand: { x, y: 174 },
+    x,
+    y: i < 3 ? 169 : 174,
+    dir: "down",
+    stand: { x, y: 174 },
   })),
-  ...PONDS.flatMap(cx => [cx - 31, cx, cx + 31]).map((x): Seat => ({
-    x, y: 260, dir: "down", stand: { x, y: 242 },
+  ...PONDS.flatMap((cx) => [cx - 31, cx, cx + 31]).map((x): Seat => ({
+    x,
+    y: 260,
+    dir: "down",
+    stand: { x, y: 242 },
   })),
 ];
+
+export const TABLE_Y = 117;
+export const CHAT_RANGE = 90;
+export function activityAt(outside: boolean, x: number, y: number) {
+  if (outside) return x >= 77 && x <= 161 && y >= 165 ? "trivia" : null;
+  const table = CHESS_TABLES.findIndex((cx) => Math.hypot(x - cx, y - TABLE_Y) <= 30);
+  return table < 0 ? null : table;
+}

@@ -15,10 +15,37 @@ function add<K extends keyof HTMLElementTagNameMap>(parent: HTMLElement, tag: K,
 
 export class GamePanel {
   dialog = add(document.body, "dialog", "", "game-panel");
-  private open = document.getElementById("games")!;
+  private table: number | "trivia" = "trivia";
+  private selected = new Set(["Science", "Culture", "Geography", "Nature", "Maths"]);
+  private custom: string[][] = [];
+  private draft: string[] = [];
+  private writing = false;
+  private notice = "";
+  show(place: number | "trivia") {
+    this.table = place;
+    this.source = undefined;
+    this.promotion = "";
+    this.notice = "";
+    this.dialog.showModal();
+    this.draw();
+    this.clock = window.setInterval(() => this.countdown(), 250);
+  }
+  label(place: number | "trivia") {
+    if (place === "trivia")
+      return this.state?.quiz.until ? "T · Join blossom trivia" : "T · Host blossom trivia";
+    const count = this.state?.tables[place].sides.length ?? 0;
+    return "C · Chess " + (place + 1) + " · " + count + "/2 seats";
+  }
+  occupancy() {
+    return this.state?.tables.map((t) => t.sides.length) ?? [0, 0];
+  }
+  live() {
+    return !!this.state?.quiz.until;
+  }
+
   private state?: GameView;
   private room?: Snapshot;
-  private tab = "Trivia";
+
   private source?: Square;
   private promotion = "";
   private answer = -1;
@@ -27,25 +54,20 @@ export class GamePanel {
 
   constructor(private net: Net) {
     this.dialog.setAttribute("aria-label", "Room games");
-    this.open.onclick = () => {
-      if (this.state?.chess.sides.length === 1) this.tab = "Chess";
-      else if (this.state?.quiz.until) this.tab = "Trivia";
-      this.dialog.showModal();
-      this.draw();
-      this.clock = window.setInterval(() => this.countdown(), 250);
-    };
     this.dialog.onclose = () => clearInterval(this.clock);
     this.dialog.onkeydown = (e) => e.stopPropagation();
     net.onGames = (s) => {
       if (s.quiz.until !== this.state?.quiz.until && s.quiz.phase === "question") this.answer = -1;
-      if (s.chess.position !== this.state?.chess.position) {
+      if (
+        typeof this.table === "number" &&
+        s.tables[this.table].position !== this.state?.tables[this.table].position
+      ) {
         this.source = undefined;
         this.promotion = "";
       }
       this.state = s;
       this.offset = s.now - Date.now();
-      this.open.textContent =
-        s.chess.sides.length === 1 ? "♞ Join chess" : s.quiz.until ? "✦ Trivia live" : "♞ Games";
+      if (this.table === "trivia" && !s.quiz.until && this.dialog.querySelector(".question-form")) return;
       this.draw();
     };
   }
@@ -53,9 +75,10 @@ export class GamePanel {
     const changed =
       s.you !== this.room?.you || JSON.stringify(s.roster) !== JSON.stringify(this.room?.roster);
     this.room = s;
-    if (changed) this.draw();
+    if (changed && !this.dialog.querySelector(".question-form")) this.draw();
   }
   private send(msg: Play) {
+    if (typeof this.table === "number") msg.table = this.table;
     if (!this.net.send(msg)) add(this.dialog, "p", "Reconnecting… Please try again.");
   }
   private countdown() {
@@ -72,38 +95,115 @@ export class GamePanel {
     if (!d.open) return;
     d.replaceChildren();
     const bar = add(d, "div", "", "game-bar");
-    for (const label of ["Trivia", "Chess"]) {
-      const btn = add(bar, "button", label, "btn " + (this.tab === label ? "primary" : "ghost"));
-      btn.onclick = () => {
-        this.tab = label;
-        this.draw();
-      };
-    }
+    add(bar, "strong", this.table === "trivia" ? "✿ Blossom trivia" : "♞ Chess table " + (this.table + 1));
     const close = add(bar, "button", "Close", "btn ghost");
     close.onclick = () => d.close();
     if (!this.state || !this.room) {
       add(d, "p", "Connecting to the room…");
       return;
     }
-    if (this.tab === "Trivia") this.trivia(this.state.quiz, this.room.you);
-    else this.chess(this.state.chess, this.room.you);
+    if (this.table === "trivia") this.trivia(this.state.quiz, this.room.you);
+    else this.chess(this.state.tables[this.table], this.room.you);
   }
   private trivia(q: GameView["quiz"], you: string) {
     const d = this.dialog;
     if (!q.until) {
-      add(d, "h2", q.phase === "finished" ? "Final scores" : "Five questions together");
+      if (q.phase === "finished") {
+        add(d, "h2", "Final scores");
+        this.scores(q, you);
+      }
+      add(d, "h2", "Host a round");
       add(
         d,
         "p",
-        "Everyone in the room or grove can play. You have 15 seconds per question. Each correct answer earns one point.",
+        "Select topics for five automatic questions. Add your own or clear all topics to use only yours. Everyone by the tree can play.",
       );
-      add(d, "button", q.phase === "finished" ? "Play again" : "Start trivia", "btn primary").onclick = () =>
-        this.send({ t: "play", action: "quiz" });
+      const topics = add(d, "div", "", "topics");
+      for (const name of q.topics) {
+        const b = add(topics, "button", name, "btn " + (this.selected.has(name) ? "primary" : "ghost"));
+        b.setAttribute("aria-pressed", String(this.selected.has(name)));
+        b.onclick = () => {
+          if (this.selected.has(name)) this.selected.delete(name);
+          else this.selected.add(name);
+          this.draw();
+        };
+      }
+      for (const [i, row] of this.custom.entries()) {
+        const line = add(d, "div", "", "score");
+        add(line, "span", row[0]);
+        add(line, "button", "Remove", "btn ghost").onclick = () => {
+          this.custom.splice(i, 1);
+          this.draw();
+        };
+      }
+      if (this.writing) {
+        const form = add(d, "form", "", "question-form");
+        ["Question", "Correct answer", "Wrong answer 1", "Wrong answer 2", "Wrong answer 3"].forEach(
+          (title, i) => {
+            const field = add(form, "input");
+            field.required = true;
+            field.placeholder = title;
+            field.setAttribute("aria-label", title);
+            field.maxLength = i ? 70 : 180;
+            field.value = this.draft[i] ?? "";
+            field.oninput = () => {
+              this.draft[i] = field.value;
+            };
+          },
+        );
+        add(form, "button", "Save question", "btn primary");
+        const cancel = add(form, "button", "Cancel", "btn ghost");
+        cancel.type = "button";
+        cancel.onclick = () => {
+          this.writing = false;
+          this.draft = [];
+          this.notice = "";
+          this.draw();
+        };
+        form.onsubmit = (e) => {
+          e.preventDefault();
+          const row = Array.from(form.querySelectorAll("input"), (f) => f.value.trim());
+          if (row.some((v) => !v) || new Set(row.slice(1).map((v) => v.toLowerCase())).size !== 4) {
+            this.notice = "Enter a question and four different answers.";
+            this.draw();
+            return;
+          }
+          this.custom.push(row);
+          this.draft = [];
+          this.writing = false;
+          this.notice = "";
+          this.draw();
+        };
+      } else {
+        const actions = add(d, "div", "", "game-bar");
+        if (this.custom.length < 10)
+          add(actions, "button", "+ Write question", "btn ghost").onclick = () => {
+            this.writing = true;
+            this.draw();
+          };
+        const count = (this.selected.size ? 5 : 0) + this.custom.length;
+        const start = add(actions, "button", "Start trivia · " + count, "btn primary");
+        start.disabled = !count;
+        start.onclick = () => {
+          this.send({ t: "play", action: "quiz", topics: [...this.selected], custom: this.custom });
+        };
+      }
+      if (this.notice) add(d, "p", this.notice);
+      return;
     } else {
+      add(
+        d,
+        "p",
+        (q.host ? "Hosted by " + this.name(q.host) : "Blossom trivia") + " · " + q.scores.length + " playing",
+      );
+      if (!q.scores.some(([id]) => id === you)) {
+        add(d, "button", "Join trivia", "btn primary").onclick = () =>
+          this.send({ t: "play", action: "participate" });
+      }
       const header = add(
         d,
         "p",
-        "Question " + q.number + " / 5   ·   " + q.answered.length + " answered   ·   ",
+        "Question " + q.number + " / " + q.total + "   ·   " + q.answered.length + " answered   ·   ",
       );
       add(header, "strong", "", "clock");
       this.countdown();
@@ -136,13 +236,19 @@ export class GamePanel {
             : "Choose one answer",
       );
     }
+    this.scores(q, you);
+    if (q.host === you)
+      add(d, "button", "End round", "btn ghost").onclick = () => this.send({ t: "play", action: "stop" });
+  }
+  private scores(q: GameView["quiz"], you: string) {
+    const d = this.dialog;
     for (const [id, n] of q.scores) {
       const row = add(d, "div", "", "score");
       add(row, "span", this.name(id) + (you === id ? " (you)" : ""));
-      add(row, "strong", n + " / 5");
+      add(row, "strong", n + " / " + q.total);
     }
   }
-  private chess(state: GameView["chess"], you: string) {
+  private chess(state: GameView["tables"][number], you: string) {
     const d = this.dialog,
       { position, sides, result, last } = state;
     const game = new Chess(position),
@@ -172,6 +278,7 @@ export class GamePanel {
     else if (sides.length < 2)
       add(row, "button", sides.length ? "Join Black" : "Join White", "btn primary").onclick = () =>
         this.send({ t: "play", action: "join" });
+    if (seat >= 0) add(d, "p", "Walking away releases your seat and forfeits an active match.");
     const move = (m: string) => {
       this.source = undefined;
       this.promotion = "";

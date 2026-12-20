@@ -1,8 +1,9 @@
+import type { GamePanel } from "./games";
 import { lightMotion } from "./motion";
 import { grove, blossoms } from "./art/grove";
 import type Phaser from "phaser";
 import { climate, newHome, type Delivery } from "../../shared/home";
-import { ROOM_GATE, GROVE_SEATS, SEATS } from "../../shared/layout";
+import { CHESS_TABLES, TABLE_Y, ROOM_GATE, GROVE_SEATS, SEATS } from "../../shared/layout";
 import type { Snapshot } from "../../shared/protocol";
 import { Corner } from "./corner";
 import { backdrop, brushes, layer, steam } from "./art/hearth";
@@ -11,6 +12,7 @@ import type { Net } from "./net";
 import type { Ambience } from "./audio";
 
 export class Life {
+  activities?: GamePanel;
   corner: Corner;
   back: Phaser.Textures.CanvasTexture;
   front: Phaser.Textures.CanvasTexture;
@@ -50,8 +52,8 @@ export class Life {
     this.corner.refresh();
     if (s.timer.mode === "break") this.corner.reveal();
     if (prev && prev.you === s.you) {
-      const known = new Set(prev.players.map(p=>p.id));
-      if (s.players.some(p=>!known.has(p.id))) this.wave();
+      const known = new Set(prev.players.map((p) => p.id));
+      if (s.players.some((p) => !known.has(p.id))) this.wave();
     }
   }
   draw(now: number, companions: Map<string, Companion>, ox: number, oy: number) {
@@ -62,8 +64,9 @@ export class Life {
     // The server clock can jump on packet arrival. Pace textures locally,
     // always redrawing immediately when the camera or area changes.
     const frame = performance.now();
-    if (frame < this.nextFrame && outside === this.wasOutside && ox === this.lastX && oy === this.lastY) return;
-    const interval = outside ? (lightMotion() ? 50 : 1000/30) : 65;
+    if (frame < this.nextFrame && outside === this.wasOutside && ox === this.lastX && oy === this.lastY)
+      return;
+    const interval = outside ? (lightMotion() ? 50 : 1000 / 30) : 65;
     this.nextFrame = frame + interval - 2;
     this.lastX = ox;
     this.lastY = oy;
@@ -72,6 +75,7 @@ export class Life {
     else backdrop(this.back.context, now, home);
     const me = s?.players.find((p) => p.id === s.you);
     if (me && !ox) gate(this.back.context, outside, me.x, me.y, t);
+    if (!ox) drawActivities(this.back.context, outside, this.activities);
     this.back.refresh();
     const c = this.front.context;
     c.clearRect(0, 0, 320, 180);
@@ -100,9 +104,9 @@ export class Life {
         if (!pal || p.pet === "none") continue;
         const x = pal.x,
           y = pal.y;
-        const friend = outside ? undefined : s.players.find(
-          (q) => q !== p && q.pet !== "none" && Math.hypot(q.x - p.x, q.y - p.y) < 40,
-        );
+        const friend = outside
+          ? undefined
+          : s.players.find((q) => q !== p && q.pet !== "none" && Math.hypot(q.x - p.x, q.y - p.y) < 40);
         pal.outside = outside;
         pal.buddy = friend;
         pal.moving = p.moving;
@@ -209,4 +213,50 @@ function gate(c: CanvasRenderingContext2D, outside: boolean, x: number, y: numbe
   box(-1, -25, 3, 1, "#ffda92");
   glow(0, -24, 6 + Math.sin(t), "#ffc25866");
   c.restore();
+}
+
+function drawActivities(c: CanvasRenderingContext2D, outside: boolean, panel?: GamePanel) {
+  const { box, glow } = brushes(c);
+  if (outside) {
+    const lit = panel?.live();
+    glow(72, 142, 14, lit ? "#ffaf5bb0" : "#ffabd666");
+    box(71, 142, 2, 31, "#472030");
+    box(64, 133, 16, 16, "#522436");
+    box(65, 134, 14, 14, lit ? "#ffc785" : "#ffcccf");
+    c.fillStyle = "#702740";
+    c.font = "bold 12px monospace";
+    c.fillText("?", 68, 145);
+    return;
+  }
+  const occupied = panel?.occupancy();
+  CHESS_TABLES.forEach((x, i) => {
+    const y = TABLE_Y;
+    box(x - 15, y + 4, 30, 5, "#33192488");
+    for (const sign of [-1, 1]) {
+      box(x + sign * 10 - 2, y, 4, 8, "#402032");
+      const sx = x + sign * 18;
+      box(sx - 4, y - 6, 9, 12, "#40202b");
+      box(sx - 3, y - 5, 7, 8, "#a45844");
+      box(sx - 3, y - 4, 7, 5, (occupied?.[i] ?? 0) > (sign === -1 ? 0 : 1) ? "#7dd8be" : "#df9b65");
+    }
+    box(x - 14, y - 17, 28, 21, "#421e29");
+    box(x - 13, y - 16, 26, 18, "#aa6442");
+    for (let r = 0; r < 8; r++)
+      for (let col = 0; col < 8; col++) {
+        box(x - 12 + col * 3, y - 15 + r * 2, 3, 2, (r + col) % 2 ? "#61303a" : "#f4cb8f");
+      }
+    for (const [dx, dy, shade] of [
+      [-9, -13, 0],
+      [5, -12, 0],
+      [-4, -9, 0],
+      [9, -6, 1],
+      [2, -4, 1],
+      [-7, -3, 1],
+    ]) {
+      const ink = shade ? "#ffefd0" : "#211723";
+      box(x + dx - 2, y + dy, 4, 1, ink);
+      box(x + dx - 1, y + dy - 4, 2, 4, ink);
+      box(x + dx - 2, y + dy - 4, 4, 1, ink);
+    }
+  });
 }

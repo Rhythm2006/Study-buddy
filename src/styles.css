@@ -1302,3 +1302,12 @@ body {
 .tile.target::after{content:"";width:22%;height:22%;border-radius:50%;background:#216956ac;position:absolute}
 .tile small{position:absolute;font:10px system-ui;color:#452a38;text-shadow:none;-webkit-text-stroke:0}
 .rank{top:0;left:2px}.file{bottom:0;right:2px}
+
+#nearby:not([hidden]){display:flex;position:fixed;bottom:18px;left:50%;transform:translateX(-50%);align-items:center;gap:6px;padding:10px;background:#271b2c;border:1px solid #a8707080;border-radius:18px;z-index:30;pointer-events:auto;width:min(94vw,500px)}
+#nearby input,.question-form input{color:#ffeed8;background:#150f1c;padding:12px;border:1px solid #614555;border-radius:10px;min-width:0;font:15px system-ui}
+#nearby input{flex:1}
+.plate .speech{max-width:min(210px,70vw);line-height:1.35;padding:7px 10px;font-size:14px;overflow-wrap:anywhere;white-space:normal}
+.topics,.question-form{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0}
+.question-form input{width:100%}
+.game-panel .score span{max-width:72%;overflow-wrap:anywhere}
+.game-panel h2,.answers .btn{overflow-wrap:anywhere}
