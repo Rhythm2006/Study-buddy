@@ -1,3 +1,4 @@
+import { Life } from "../life";
 import { Companion } from "../art/pets";
 import { petChoice, type Pet } from "../../../shared/pets";
 import Phaser from "phaser";
@@ -32,7 +33,7 @@ const LOOK_KEY = "cozy-study:look";
 const MUTE_KEY = "cozy-study:muted";
 
 const WALK_SPEED = 58;
-const RAIN_COUNT = 46;
+
 const MOTE_COUNT = 26;
 const EMOTE_MS = 4000;
 
@@ -58,13 +59,6 @@ interface Remote {
   reading: string | null;
 }
 
-interface Drop {
-  x: number;
-  y: number;
-  len: number;
-  speed: number;
-}
-
 interface Mote {
   x: number;
   y: number;
@@ -76,6 +70,7 @@ interface Mote {
 
 export class RoomScene extends Phaser.Scene {
   private hud!: Hud;
+  private life!: Life;
   private net = new Net();
   private audio = new Ambience();
 
@@ -122,8 +117,6 @@ export class RoomScene extends Phaser.Scene {
   private keys!: Record<string, Phaser.Input.Keyboard.Key>;
 
   private mugs: Phaser.GameObjects.Image[] = [];
-  private rain!: Phaser.GameObjects.Graphics;
-  private drops: Drop[] = [];
   private motes!: Phaser.GameObjects.Graphics;
   private moteData: Mote[] = [];
   private wash!: Phaser.GameObjects.Rectangle;
@@ -251,16 +244,6 @@ export class RoomScene extends Phaser.Scene {
     });
 
     /* ---------------- weather + dust ---------------- */
-    this.rain = this.add.graphics().setDepth(20).setBlendMode(Phaser.BlendModes.ADD);
-    for (let i = 0; i < RAIN_COUNT; i++) {
-      this.drops.push({
-        x: 39 + Math.random() * 58,
-        y: 13 + Math.random() * 36,
-        len: 2 + Math.random() * 3,
-        speed: 70 + Math.random() * 80,
-      });
-    }
-
     this.motes = this.add.graphics().setDepth(850).setBlendMode(Phaser.BlendModes.ADD);
     for (let i = 0; i < MOTE_COUNT; i++) {
       this.moteData.push({
@@ -320,6 +303,7 @@ export class RoomScene extends Phaser.Scene {
     this.hud.setSelfName(this.playerName || "you");
 
     const muted = localStorage.getItem(MUTE_KEY) === "1";
+    document.body.dataset.muted=muted?"1":"0";
     this.audio.setMuted(muted);
     this.hud.setSoundMuted(muted);
     this.hud.onSoundToggled = (m) => {
@@ -385,14 +369,15 @@ export class RoomScene extends Phaser.Scene {
 
     /* ---------------- network ---------------- */
     this.hud.setStatus("connecting");
+    this.life = new Life(this,this.room,this.net,this.audio,text=>this.hud.toast(text));
+    this.life.wave=()=>this.doEmote("👋");
+    this.companion.onPet = () => this.petFriend(this.me.id);
     this.net.onStatus = (s) => this.hud.setStatus(s);
     this.net.onSnapshot = (s) => this.applySnapshot(s);
     this.net.onLibrary = (ev) => this.shelf.onLibraryEvent(ev);
     this.net.connect(this.room, this.playerName || "someone", this.look, this.pet);
 
-    if (!this.playerName) {
-      this.hud.showModal("");
-    }
+    this.hud.showModal(this.playerName);
 
     this.hud.setTimer(this.timer, this.offset, 0);
   }
@@ -400,6 +385,10 @@ export class RoomScene extends Phaser.Scene {
   /* ================================================================ */
   /* actions                                                          */
   /* ================================================================ */
+
+  private petFriend(to:string) {
+    if (!this.typing()) this.net.send({t:"gift",kind:"pet",to});
+  }
 
   private setName(name: string) {
     this.playerName = name;
@@ -512,6 +501,7 @@ export class RoomScene extends Phaser.Scene {
   /* ================================================================ */
 
   private applySnapshot(s: Snapshot) {
+    this.life.sync(s);
     this.offset = s.now - Date.now();
     this.timer = s.timer;
     this.seats = s.seats;
@@ -534,6 +524,7 @@ export class RoomScene extends Phaser.Scene {
       let r = this.remotes.get(p.id);
       if (!r) {
         r = this.createRemote(p);
+        r.companion.onPet = () => this.petFriend(p.id);
         this.remotes.set(p.id, r);
       }
       this.updateRemote(r, p);
@@ -543,7 +534,12 @@ export class RoomScene extends Phaser.Scene {
     for (const [id, r] of this.remotes) {
       if (!seen.has(id)) {
         r.companion.destroy();
-        r.sprite.destroy();
+        const goodbye=this.add.text(r.rx-5,r.ry-28,"👋",{fontSize:"10px"}).setDepth(840);
+        this.tweens.add({targets:[r.sprite,goodbye],alpha:0,y:"-=5",duration:1100,onComplete:()=>{goodbye.destroy();r.sprite.destroy()}});
+        if(r.seat!==null){
+          const light=this.add.image(r.rx,r.ry,"glow-warm").setScale(.32).setAlpha(.45).setDepth(810)
+          this.tweens.add({targets:light,alpha:0,duration:1200,onComplete:()=>light.destroy()})
+        }
         r.shadow.destroy();
         this.remotes.delete(id);
       }
@@ -626,6 +622,10 @@ export class RoomScene extends Phaser.Scene {
     this.updateMe(dt);
     this.updateRemotes(dt);
     this.updateMugs();
+    const companions=new Map([[this.me.id,this.companion]]);
+    for(const r of this.remotes.values())companions.set(r.id,r.companion);
+    this.life.draw(this.serverNow(),companions);
+    if(onBreak)this.life.corner.reveal();
     this.updateWeather(dt, time);
     this.updateWash(dt);
     this.updateShelfHighlight(time);
@@ -663,6 +663,7 @@ export class RoomScene extends Phaser.Scene {
   }
 
   private typing() {
+    if (this.life?.corner.panel.open) return true;
     if (this.hud.modalOpen || this.hud.personaOpen) return true;
     if (this.shelf?.isOpen || this.reader?.isOpen) return true;
     const a = document.activeElement;
@@ -777,19 +778,6 @@ export class RoomScene extends Phaser.Scene {
 
   private updateWeather(dt: number, time: number) {
     const t = time / 1000;
-
-    this.rain.clear();
-    for (const d of this.drops) {
-      d.y += d.speed * dt;
-      d.x -= 7 * dt;
-      if (d.y > 50) {
-        d.y = 13;
-        d.x = 39 + Math.random() * 58;
-      }
-      if (d.x < 39) d.x += 58;
-      this.rain.fillStyle(0xb9dcf0, 0.42 + 0.2 * Math.sin(d.x + d.y));
-      this.rain.fillRect(Math.round(d.x), Math.round(d.y), 1, Math.max(1, Math.round(d.len)));
-    }
 
     this.motes.clear();
     for (const m of this.moteData) {

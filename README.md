@@ -159,3 +159,24 @@ back to tab memory. Clearing site data removes the local copy. The break
 check controls access through the app and cannot revoke downloaded bytes.
 
 Run `node --test tests/pdf.test.mjs` with Node 24 to check range handling.
+
+## Cozy corner
+
+Open **Cozy corner** beside the emotes. Home lets you name your pet, choose a mug
+and highlight a favourite free chair. A room's first visitor sets its fixed UTC
+offset. Everyone sees the same clock, weather and occasional window visitors.
+The room saves its colour theme and collective focus minutes in Durable Object
+storage. Hanging plants grow every 15 seated focus minutes.
+
+Friends lists connected visitors. Send a warm drink or a firefly, share a blanket
+when close, or click a pet to give it a heart. Postcards appear immediately and
+sticky notes appear at break time. The server forwards text to the recipient's
+live connection only. The recipient's browser stores it on arrival, including
+unopened notes. The album retains the latest 12 items per room on that browser.
+Room photos capture the game canvas without the nameplate and controls overlay.
+Anyone using the same browser profile can access its local memories.
+
+Sounds mixes eight generated loops locally. Choose a preset, then adjust each
+track. The main sound switch mutes the whole mix.
+
+Run `node --test tests/*.test.mjs` on Node 24 for weather, events and PDF tests.

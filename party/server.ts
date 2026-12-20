@@ -1,3 +1,4 @@
+import { newHome, themes, gifts, type Delivery, type Home } from "../shared/home";
 import { petChoice } from "../shared/pets";
 import { servePdf, storePdf, deletePdf } from "./pdf";
 import { getServerByName, routePartykitRequest, Server } from "partyserver";
@@ -85,6 +86,10 @@ type SimpleResult = { ok: boolean; error?: string };
  * bookshelf catalogue (books, ratings, notes) in its SQLite storage.
  */
 export class StudyRoom extends Server<Env> {
+  private home = newHome();
+  private focusMs = 0;
+  private lastTick = Date.now();
+  private lastGift = new Map<string, number>();
   players = new Map<string, PlayerState>();
   seats: (string | null)[] = SEATS.map(() => null);
   timer: TimerState = idleTimer();
@@ -98,6 +103,7 @@ export class StudyRoom extends Server<Env> {
    * as everyone standing up.
    */
   async onStart() {
+    this.home = await this.ctx.storage.get<Home>("home") ?? newHome();
     this.ctx.storage.sql.exec(`
       CREATE TABLE IF NOT EXISTS books (
         id TEXT PRIMARY KEY,
@@ -160,7 +166,7 @@ export class StudyRoom extends Server<Env> {
       id: conn.id,
       name: "someone",
       look: Math.floor(Math.random() * 8),
-      pet: "none",
+      pet: "none", petName: "", mug: 0,
       x: 160,
       y: 162,
       dir: "up",
@@ -190,8 +196,39 @@ export class StudyRoom extends Server<Env> {
       case "hello": {
         p.name = cleanName(msg.name);
         p.pet = petChoice(msg.pet);
+        p.petName = cleanText(String(msg.petName ?? ""), 16);
+        p.mug = Number.isInteger(msg.mug) && msg.mug! >= 0 && msg.mug! < 4 ? msg.mug! : 0;
+        if (this.home.offset === null && typeof msg.offset === "number" && Number.isInteger(msg.offset) && Math.abs(msg.offset) <= 840) {
+          this.home.offset = msg.offset;
+          void this.ctx.storage.put("home", this.home);
+        }
         p.look = Number.isFinite(msg.look) ? Math.abs(msg.look | 0) % 8 : p.look;
         break;
+      }
+      case "decorate":
+      case "gift": {
+        if (msg.t === "gift") {
+          if (now - (this.lastGift.get(p.id) ?? 0) < 700) return;
+          this.lastGift.set(p.id, now);
+        }
+        if (msg.t === "decorate") {
+          if (!themes.includes(msg.theme) || this.home.theme === msg.theme) return;
+          this.home.theme = msg.theme;
+          void this.ctx.storage.put("home", this.home);
+          break;
+        }
+        const target = this.players.get(msg.to);
+        if (!target || !gifts.includes(msg.kind)) return;
+        if (msg.kind === "blanket" && Math.hypot(target.x-p.x,target.y-p.y)>45) return;
+        if (msg.kind === "pet" && target.pet === "none") return;
+        const privateMail = msg.kind === "note" || msg.kind === "postcard";
+        const text = privateMail ? cleanText(String(msg.text ?? ""), 120) : "";
+        if (privateMail && !text) return;
+        const payload = JSON.stringify({ t:"delivery", kind:msg.kind, from:p.id, to:target.id, by:p.name, text } satisfies Delivery);
+        for (const conn of this.getConnections()) {
+          if (!privateMail || conn.id === target.id) conn.send(payload);
+        }
+        return;
       }
       case "move": {
         if (p.seat !== null) break;
@@ -259,6 +296,7 @@ export class StudyRoom extends Server<Env> {
   onClose(conn: Connection) {
     const p = this.players.get(conn.id);
     if (p && p.seat !== null) this.seats[p.seat] = null;
+    this.lastGift.delete(conn.id);
     this.players.delete(conn.id);
     this.pauseIfEmpty();
     if (this.players.size === 0) this.stopLoop();
@@ -292,6 +330,15 @@ export class StudyRoom extends Server<Env> {
 
   tick() {
     const now = Date.now();
+    if (this.timer.running && this.timer.mode === "focus") {
+      this.focusMs += Math.max(0, Math.min(now,this.timer.endsAt)-this.lastTick) * this.seats.filter(Boolean).length;
+      if (this.focusMs >= 60000) {
+        this.home.minutes += Math.floor(this.focusMs / 60000);
+        this.focusMs %= 60000;
+        void this.ctx.storage.put("home", this.home);
+      }
+    }
+    this.lastTick = now;
     if (this.timer.running && now >= this.timer.endsAt) {
       this.setTimer(flipTimer(this.timer, now, this.anyoneSeated()));
     }
@@ -307,6 +354,7 @@ export class StudyRoom extends Server<Env> {
 
   startLoop() {
     if (this.loop) return;
+    this.lastTick = Date.now();
     this.loop = setInterval(() => this.tick(), TICK_MS);
   }
 
@@ -322,6 +370,7 @@ export class StudyRoom extends Server<Env> {
       you,
       room: this.name,
       players: [...this.players.values()],
+      home: this.home,
       seats: this.seats,
       timer: this.timer,
     };

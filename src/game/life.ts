@@ -1,0 +1,142 @@
+import type Phaser from "phaser";
+import { climate, newHome, type Delivery } from "../../shared/home";
+import { SEATS } from "../../shared/layout";
+import type { Snapshot } from "../../shared/protocol";
+import { Corner } from "./corner";
+import { backdrop, brushes, layer, steam } from "./art/hearth";
+import type { Companion } from "./art/pets";
+import type { Net } from "./net";
+import type { Ambience } from "./audio";
+
+export class Life {
+  corner: Corner;
+  back: Phaser.Textures.CanvasTexture;
+  front: Phaser.Textures.CanvasTexture;
+  effects: { gift: Delivery; at: number }[] = [];
+  lastFrame = 0;
+  event = "";
+  wave = () => {};
+  net: Net;
+  constructor(scene: Phaser.Scene, room: string, net: Net, audio: Ambience, toast: (s: string) => void) {
+    this.net = net;
+    this.back = layer(scene, "seasons", 18);
+    this.front = layer(scene, "gifts", 820);
+    this.corner = new Corner(scene, room, net, audio, toast);
+    net.onDelivery = (d) => {
+      if (d.kind === "note" || d.kind === "postcard") this.corner.receive(d);
+      else {
+        this.effects.push({ gift: d, at: Date.now() });
+        if (d.to === this.corner.snapshot?.you && d.from !== d.to)
+          toast(
+            d.by +
+              {
+                pet: " petted your companion",
+                blanket: " shared a blanket",
+                drink: " sent a warm drink",
+                firefly: " sent a firefly",
+              }[d.kind],
+          );
+      }
+    };
+  }
+  sync(s: Snapshot) {
+    const prev = this.corner.snapshot;
+    this.corner.snapshot = s;
+    this.corner.refresh();
+    if (s.timer.mode === "break") this.corner.reveal();
+    if (prev && prev.you === s.you) {
+      if (s.players.some((p) => !prev.players.some((old) => old.id === p.id))) this.wave();
+    }
+  }
+  draw(now: number, companions: Map<string, Companion>) {
+    if (now - this.lastFrame < 65) return;
+    this.lastFrame = now;
+    const s = this.corner.snapshot,
+      t = now / 1000;
+    const home = s?.home ?? newHome();
+    backdrop(this.back.context, now, home);
+    this.back.refresh();
+    const c = this.front.context;
+    c.clearRect(0, 0, 320, 180);
+    const { box, glow, heart, line } = brushes(c);
+    const { event, phase, night } = climate(now, home.offset ?? 0);
+    if (night) box(0, 0, 320, 180, "#21134522");
+    if (event === "plane") {
+      const x = phase * 21 - 15,
+        y = 72 + Math.sin(t) * 4;
+      for (let j = 0; j < 5; j++) box(x, y + j, 10 - j * 2, 1, j < 2 ? "#fff4d7" : "#d8ad90");
+      if (this.event !== event) this.corner.toast("A paper plane says “One small step counts.”");
+    }
+    this.event = event;
+    const chair = SEATS[this.corner.seat];
+    if (chair && !s?.seats[this.corner.seat]) glow(chair.x, chair.y, 12, "#ffe89280");
+    if (s) {
+      for (const p of s.players) {
+        if (p.seat !== null) {
+          steam(c, p.seat, t, p.mug);
+          glow(p.x, p.y - 7, 14, "#ffca6622");
+        }
+        const pal = companions.get(p.id);
+        if (!pal || p.pet === "none") continue;
+        const x = pal.x,
+          y = pal.y;
+        const friend = s.players.find(
+          (q) => q !== p && q.pet !== "none" && Math.hypot(q.x - p.x, q.y - p.y) < 40,
+        );
+        pal.buddy = friend;
+        pal.moving = p.moving;
+        pal.side = friend && p.id < friend.id ? -1 : 1;
+        pal.time = t;
+        if (pal.sleeping) {
+          c.fillStyle = "#ffe5bd";
+          c.font = "bold 6px monospace";
+          c.fillText("zZ", x + 3, y - 9 - Math.round(t % 3));
+          if (friend && t % 6 < 2) heart(x - 4, y - 15);
+        }
+        if (p.pet === "panda" && t % 13 < 4) {
+          line(x - 4, y - 3, x + 6, y - 9, "#b1db73");
+          box(x + 3, y - 10, 3, 2, "#8dba59");
+        }
+        if (p.pet === "pup" && !pal.sleeping)
+          line(x - 4, y - 3, x - 8, y - 5 + 2 * Math.sin(t * 15), "#dba271");
+        if (p.petName && pal.hover) {
+          c.font = "bold 7px sans-serif";
+          c.fillStyle = "#ffebc8";
+          c.fillText(p.petName, Math.max(1, Math.min(262, x - 10)), y - 17, 55);
+        }
+      }
+      this.effects = this.effects.filter(({ gift, at }) => {
+        const age = (Date.now() - at) / 1000;
+        const a = s.players.find((p) => p.id === gift.from),
+          b = s.players.find((p) => p.id === gift.to);
+        if (!a || !b) return false;
+        if (gift.kind === "firefly") {
+          const k = Math.min(1, age / 2),
+            x = a.x + (b.x - a.x) * k,
+            y = a.y + (b.y - a.y) * k - 16 - 24 * Math.sin(k * Math.PI);
+          glow(x, y, 9, "#ffed5799");
+          box(x, y, 2, 2, "#fff397");
+          return age < 3;
+        }
+        if (gift.kind === "pet") {
+          const pet = companions.get(b.id);
+          if (pet) heart(pet.x - 2, pet.y - 13 - age * 5);
+          return age < 2;
+        }
+        if (gift.kind === "drink") {
+          box(b.x - 10, b.y - 10, 5, 5, "#ffb082");
+          box(b.x - 9, b.y - 11, 3, 1, "#ffeac6");
+          heart(b.x - 10, b.y - 18);
+          return age < 12;
+        }
+        for (const p of [a, b]) {
+          box(p.x - 6, p.y - 9, 12, 8, "#b55463");
+          for (let i = 0; i < 4; i++) box(p.x - 6 + i * 3, p.y - 9, 1, 8, "#f2b996");
+          box(p.x - 6, p.y - 6, 12, 1, "#ffcea9");
+        }
+        return age < 24;
+      });
+    }
+    this.front.refresh();
+  }
+}

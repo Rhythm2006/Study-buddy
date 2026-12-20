@@ -1,3 +1,4 @@
+import type { Delivery, Gift, Home } from "./home";
 import type { Pet } from "./pets";
 import type { LibraryEvent } from "./books";
 import type { Dir } from "./layout";
@@ -7,6 +8,8 @@ export interface PlayerState {
   name: string;
   look: number;
   pet: Pet;
+  petName: string;
+  mug: number;
   x: number;
   y: number;
   dir: Dir;
@@ -42,12 +45,15 @@ export interface Snapshot {
   you: string;
   room: string;
   players: PlayerState[];
+  home: Home;
   seats: (string | null)[];
   timer: TimerState;
 }
 
 export type ClientMsg =
-  | { t: "hello"; name: string; look: number; pet?: Pet }
+  | { t: "hello"; name: string; look: number; pet?: Pet; petName?: string; mug?: number; offset?: number }
+  | { t:"gift"; kind:Gift; to:string; text?:string }
+  | { t:"decorate"; theme:Home["theme"] }
   | { t: "move"; x: number; y: number; dir: Dir; moving: boolean }
   | { t: "sit"; seat: number }
   | { t: "stand" }
@@ -55,4 +61,4 @@ export type ClientMsg =
   | { t: "reading"; title: string | null }
   | { t: "timer"; action: "start" | "skip" | "reset" };
 
-export type ServerMsg = Snapshot | LibraryEvent;
+export type ServerMsg = Snapshot | LibraryEvent | Delivery;
