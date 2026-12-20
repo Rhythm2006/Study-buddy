@@ -55,7 +55,7 @@ export interface Snapshot {
 export type ClientMsg =
   | import("../party/games").Play
   | { t:"gate"; outside:boolean }
-  | { t: "hello"; name: string; look: number; pet?: Pet; petName?: string; mug?: number; offset?: number }
+  | { t: "hello"; compact?: boolean; name: string; look: number; pet?: Pet; petName?: string; mug?: number; offset?: number }
   | { t:"gift"; kind:Gift; to:string; text?:string }
   | { t:"decorate"; theme:Home["theme"] }
   | { t: "move"; outside?: boolean; x: number; y: number; dir: Dir; moving: boolean }
@@ -65,4 +65,5 @@ export type ClientMsg =
   | { t: "reading"; title: string | null }
   | { t: "timer"; action: "start" | "skip" | "reset" };
 
-export type ServerMsg = import("../party/games").GameView | Snapshot | LibraryEvent | Delivery;
+export type Positions = {t:"positions"; moves:[string,number,number,Dir,boolean][]};
+export type ServerMsg = Positions | import("../party/games").GameView | Snapshot | LibraryEvent | Delivery;

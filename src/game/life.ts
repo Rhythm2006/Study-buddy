@@ -1,3 +1,4 @@
+import { lightMotion } from "./motion";
 import { grove, blossoms } from "./art/grove";
 import type Phaser from "phaser";
 import { climate, newHome, type Delivery } from "../../shared/home";
@@ -15,7 +16,9 @@ export class Life {
   front: Phaser.Textures.CanvasTexture;
   effects: { gift: Delivery; at: number }[] = [];
   private wasOutside = false;
-  lastFrame = 0;
+  private lastX = -1;
+  private lastY = -1;
+  private nextFrame = 0;
   event = "";
   wave = () => {};
   net: Net;
@@ -47,17 +50,23 @@ export class Life {
     this.corner.refresh();
     if (s.timer.mode === "break") this.corner.reveal();
     if (prev && prev.you === s.you) {
-      if (s.players.some((p) => !prev.players.some((old) => old.id === p.id))) this.wave();
+      const known = new Set(prev.players.map(p=>p.id));
+      if (s.players.some(p=>!known.has(p.id))) this.wave();
     }
   }
   draw(now: number, companions: Map<string, Companion>, ox: number, oy: number) {
-    if (now - this.lastFrame < 65 && this.corner.snapshot?.home.theme !== "sakura" && !this.wasOutside)
-      return;
-    this.lastFrame = now;
     const s = this.corner.snapshot,
       t = now / 1000;
     const home = s?.home ?? newHome();
     const outside = home.theme === "sakura";
+    // The server clock can jump on packet arrival. Pace textures locally,
+    // always redrawing immediately when the camera or area changes.
+    const frame = performance.now();
+    if (frame < this.nextFrame && outside === this.wasOutside && ox === this.lastX && oy === this.lastY) return;
+    const interval = outside ? (lightMotion() ? 50 : 1000/30) : 65;
+    this.nextFrame = frame + interval - 2;
+    this.lastX = ox;
+    this.lastY = oy;
     this.wasOutside = outside;
     if (outside) grove(this.back.context, now, ox, oy, s?.players ?? []);
     else backdrop(this.back.context, now, home);
@@ -68,7 +77,7 @@ export class Life {
     c.clearRect(0, 0, 320, 180);
     const { box, glow, heart, line } = brushes(c);
     const { event, phase, night } = climate(now, home.offset ?? 0);
-    if (outside) blossoms(c, now);
+    if (outside) blossoms(c, frame);
     if (!outside && night) box(0, 0, 320, 180, "#21134522");
     if (!outside && event === "plane") {
       const x = phase * 21 - 15,
@@ -91,7 +100,7 @@ export class Life {
         if (!pal || p.pet === "none") continue;
         const x = pal.x,
           y = pal.y;
-        const friend = s.players.find(
+        const friend = outside ? undefined : s.players.find(
           (q) => q !== p && q.pet !== "none" && Math.hypot(q.x - p.x, q.y - p.y) < 40,
         );
         pal.outside = outside;

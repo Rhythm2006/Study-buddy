@@ -1,3 +1,4 @@
+import { installMotion } from "./motion";
 import { groveImage } from "./art/grove";
 import type Phaser from "phaser";
 import type { Net } from "./net";
@@ -29,6 +30,7 @@ export class Corner {
  <header><strong>Cozy corner</strong><button id="finish" aria-label="Close">×</button></header>
  <nav></nav>
  <section><small id="sky"></small>
+ <label>Garden animations<select id="motion"><option value="auto">System</option><option value="full">Full</option><option value="light">Light · slower laptops</option><option value="still">Reduced motion</option></select></label>
  <label>Pet name<input maxlength="16" id="pet-name" placeholder="Name your companion"></label>
  <label>Favourite mug<select id="mug"><option>Honey</option><option>Mint</option><option>Berry</option><option>Bluebell</option></select></label>
  <label>Favourite chair<select id="chair"><option value="-1">No preference</option>${SEATS.map((_, i) => `<option value="${i}">${["North left", "North middle", "North right", "South left", "South middle", "South right", "West", "East"][i]}</option>`).join("")}</select></label>
@@ -44,6 +46,7 @@ export class Corner {
  <section hidden><button id="photo">Take room photo</button><small>Last 12 memories on this device · photos include the room and avatars</small><div id="album"></div></section>
  <footer role="status"></footer>`;
     document.body.append(this.panel);
+    installMotion(this.panel.querySelector<HTMLSelectElement>("#motion")!);
     const get = <T extends HTMLElement = HTMLElement>(id: string) => this.panel.querySelector<T>("#" + id)!;
     const button = (host: HTMLElement, label: string, click: () => void) => {
       const b = document.createElement("button");

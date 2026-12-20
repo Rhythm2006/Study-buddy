@@ -1,3 +1,4 @@
+import { reducedMotion, lightMotion } from "../motion";
 import type { PlayerState } from "../../../shared/protocol";
 import url from "../../assets/sakura.png";
 import gardenUrl from "../../assets/garden.png";
@@ -6,7 +7,7 @@ garden.src = gardenUrl;
 
 export const groveImage = new Image();
 groveImage.src = url;
-const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+
 const tau = 2 * Math.PI;
 const petals = Array.from({ length: 48 }, (_, i) => ({
   x: (i * 137.51) % 340,
@@ -24,7 +25,7 @@ export function grove(
   players: PlayerState[],
 ) {
   c.clearRect(0, 0, 320, 180);
-  const t = reduced.matches ? 0 : now / 1000;
+  const t = reducedMotion() ? 0 : (performance.timeOrigin + performance.now()) / 1000;
   if (ox) landscape(c, t, ox, oy, players, now);
   c.save();
   c.globalCompositeOperation = "lighter";
@@ -40,12 +41,13 @@ export function grove(
     halo(86, 129, 26, "#ff9b36", 0.32 + 0.05 * Math.sin(t * 2));
     halo(86, 129, 10, "#ffe46b", 0.44 + 0.06 * Math.sin(t * 4));
   }
-  for (let i = 0; i < 29; i++) {
+  const count = lightMotion() ? 12 : 29;
+  for (let i = 0; i < count; i++) {
     const x = Math.round(6 + ((i * 131) % 304) + 5 * Math.cos(t * 0.34 + i));
     const y = Math.round(91 + ((i * 37) % 75) + 6 * Math.sin(t * 0.48 + i * 3));
     const power = (0.5 + 0.5 * Math.sin(t * (0.59 + (i % 4) * 0.17) + i * 7)) ** 2;
     const color = ["#ffdd65", "#8dffcc", "#ff96bb"][i % 3];
-    halo(x, y, 5 + power * 5, color, 0.46 * power);
+    if (power > 0.08) halo(x, y, 5 + power * 5, color, 0.46 * power);
     c.globalAlpha = power;
     c.fillStyle = "#fff4b2";
     c.fillRect(x, y, 1, 1);
@@ -59,10 +61,12 @@ export function grove(
 }
 
 export function blossoms(c: CanvasRenderingContext2D, now: number) {
-  if (reduced.matches) return;
+  if (reducedMotion()) return;
   const t = now / 1000;
   c.save();
-  for (const p of petals) {
+  const count = lightMotion() ? 24 : petals.length;
+  for (let i=0;i<count;i++) {
+    const p = petals[i];
     const u = (t * p.speed + p.offset) % 1;
     const gust = 12 * Math.sin(t * 0.23) + 8 * Math.sin(u * tau + p.phase);
     const x = Math.round((p.x + gust + 45 * u + 340) % 340) - 10;
@@ -188,12 +192,15 @@ function landscape(
   if (!garden.naturalWidth) return;
   terrain ??= paintGarden();
   c.drawImage(terrain, ox - 320, oy, 320, 180, 0, 0, 320, 180);
-  c.save();
-  c.translate(640 - ox, 276 - oy);
-  waterfall(c, t);
-  c.restore();
+  if (ox + 320 >= 574 && ox <= 706 && oy + 180 >= 190) {
+    c.save();
+    c.translate(640 - ox, 276 - oy);
+    waterfall(c, t);
+    c.restore();
+  }
   const { box } = brushes(c);
   for (const x of PONDS) {
+    if (x + 100 < ox || x - 100 > ox + 320 || oy + 180 < 251) continue;
     c.save();
     c.translate(x - ox, 276 - oy);
     for (const sign of [-1, 1]) {
@@ -218,7 +225,7 @@ function landscape(
       if (feeders.length) {
         const friend = feeders[i % feeders.length];
         const age = (now - friend.emoteAt) / 1000;
-        const approach = reduced.matches ? 0 : Math.max(0, Math.min(1, age, 4 - age));
+        const approach = reducedMotion() ? 0 : Math.max(0, Math.min(1, age, 4 - age));
         const target = friend.x - x;
         px += (target + 10 * Math.sin(i * 2.4 + t) - px) * approach;
         py += (-4 + 5 * Math.cos(i * 2.4 + t) - py) * approach;
