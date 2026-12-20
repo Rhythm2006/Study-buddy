@@ -1,4 +1,5 @@
-import { groveBlocked, GROVE_BOUNDS, GROVE_SEATS } from "../../../shared/layout";
+import { groveImage } from "../art/grove";
+import { TRAIL, groveBlocked, GROVE_BOUNDS, GROVE_SEATS } from "../../../shared/layout";
 
 import { Life } from "../life";
 import { Companion } from "../art/pets";
@@ -119,6 +120,7 @@ export class RoomScene extends Phaser.Scene {
   private keys!: Record<string, Phaser.Input.Keyboard.Key>;
 
   private indoors: Phaser.GameObjects.GameObject[] = [];
+  private groveVisible = false;
   private outside = false;
   private get layout() {
     return this.outside ? GROVE_SEATS : SEATS;
@@ -366,7 +368,7 @@ export class RoomScene extends Phaser.Scene {
 
     // discrete actions listen to keydown so quick taps are never dropped between frames
     kb.on("keydown-F", (ev: KeyboardEvent) => {
-      if (!ev.repeat && !this.typing() && this.outside && this.me.seat !== null && this.me.seat >= 2)
+      if (!ev.repeat && !this.typing() && this.outside && this.me.seat !== null && this.me.seat >= SEATS.length)
         this.doEmote("🐟");
     });
     kb.on("keydown-E", (ev: KeyboardEvent) => {
@@ -501,7 +503,7 @@ export class RoomScene extends Phaser.Scene {
   private nearestFreeSeat(): number {
     let best = -1;
     let bestD = 27;
-    for (let i = 0; i < SEATS.length; i++) {
+    for (let i = 0; i < this.layout.length; i++) {
       const owner = this.seats[i];
       if (owner && owner !== this.me.id) continue;
       const s = this.layout[i];
@@ -651,8 +653,14 @@ export class RoomScene extends Phaser.Scene {
     this.shelf.updateTimer(onBreak);
     this.reader.setBreakActive(onBreak);
     this.handleInput(dt);
-    const ox = this.outside ? Phaser.Math.Clamp(Math.round(this.me.x) - 160, 0, 320) : 0;
-    const oy = this.outside ? Phaser.Math.Clamp(Math.round(this.me.y) - 90, 0, 220) : 0;
+    const garden = this.outside && this.me.x >= TRAIL;
+    const entrance = this.outside && !garden;
+    if (this.groveVisible !== entrance) {
+      this.groveVisible = entrance;
+      this.game.canvas.style.backgroundImage = entrance ? `url("${groveImage.src}")` : "";
+    }
+    const ox = garden ? Phaser.Math.Clamp(Math.round(this.me.x) - 160, TRAIL, 640) : 0;
+    const oy = garden ? Phaser.Math.Clamp(Math.round(this.me.y) - 62, 0, 220) : 0;
     this.cameras.main.setScroll(ox, oy);
     this.updateMe(dt);
     this.updateRemotes(dt);
@@ -759,6 +767,11 @@ export class RoomScene extends Phaser.Scene {
     const bounds = this.outside ? GROVE_BOUNDS : WALK_BOUNDS;
     const nx = Phaser.Math.Clamp(this.me.x + dx, bounds.minX, bounds.maxX);
     if (!this.blocked(nx, this.me.y)) this.me.x = nx;
+    // Guide walkers back onto the narrow bench path at the west edge.
+    if (this.outside && vx < 0 && nx < TRAIL && this.me.x >= TRAIL) {
+      this.me.y = 174;
+      this.me.x = nx;
+    }
     const ny = Phaser.Math.Clamp(this.me.y + dy, bounds.minY, bounds.maxY);
     if (!this.blocked(this.me.x, ny)) this.me.y = ny;
 
@@ -886,8 +899,9 @@ export class RoomScene extends Phaser.Scene {
     const near = this.nearestFreeSeat() !== -1;
     if (this.outside) {
       this.hud.setHint(this.me.seat !== null
-        ? this.me.seat >= 2 ? "F to feed koi · E to stand · Space to focus" : "E to stand · Space to focus · 1–4 to react"
-        : near ? "E to sit together" : "WASD to roam · Lotus west · Bench north · Koi east");
+        ? this.me.seat >= SEATS.length ? "F to feed koi · E to stand · Space to focus" : "E to stand · Space to focus · 1–4 to react"
+        : this.me.x < TRAIL ? (near ? "E to sit · Walk right → ponds and falls" : "Walk right → ponds and falls")
+        : near ? "E to sit together" : "← Bench · Lotus pond · Falls · Koi pond →");
       return;
     }
     const nearShelf = this.me.seat === null && !near && this.nearBookshelf();

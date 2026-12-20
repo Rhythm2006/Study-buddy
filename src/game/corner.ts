@@ -174,9 +174,12 @@ export class Corner {
     const chair = this.panel.querySelector<HTMLSelectElement>("#chair")!;
     if (chair.dataset.theme !== s.home.theme) {
       chair.dataset.theme = s.home.theme;
+      while (chair.options.length > SEATS.length + 1) chair.remove(chair.options.length - 1);
+      if (outside) for (let i = 8; i < 14; i++) chair.add(new Option("", String(i)));
+      chair.value = String(this.seat);
       Array.from(chair.options).slice(1).forEach((option,i)=>{
         option.dataset.indoor ??= option.text;
-        option.text = outside ? (i < 2 ? "Bench " + (i + 1) : i < 5 ? "Lotus dock " + (i - 1) : "Koi dock " + (i - 4)) : option.dataset.indoor;
+        option.text = outside ? (i < 3 ? "Bench " + (i + 1) : i < 8 ? "Grass " + (i - 2) : i < 11 ? "Lotus dock " + (i - 7) : "Koi dock " + (i - 10)) : option.dataset.indoor;
       });
     }
     const { hour, weather } = climate(s.now, s.home.offset ?? 0);

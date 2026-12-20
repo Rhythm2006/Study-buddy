@@ -1,5 +1,8 @@
 import type { PlayerState } from "../../../shared/protocol";
-import url from "../../assets/garden.png";
+import url from "../../assets/sakura.png";
+import gardenUrl from "../../assets/garden.png";
+const garden = new Image();
+garden.src = gardenUrl;
 
 export const groveImage = new Image();
 groveImage.src = url;
@@ -22,7 +25,7 @@ export function grove(
 ) {
   c.clearRect(0, 0, 320, 180);
   const t = reduced.matches ? 0 : now / 1000;
-  landscape(c, t, ox, oy, players, now);
+  if (ox) landscape(c, t, ox, oy, players, now);
   c.save();
   c.globalCompositeOperation = "lighter";
   function halo(x: number, y: number, r: number, color: string, alpha: number) {
@@ -32,6 +35,10 @@ export function grove(
     c.globalAlpha = alpha;
     c.fillStyle = glow;
     c.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+  if (!ox) {
+    halo(86, 129, 26, "#ff9b36", 0.32 + 0.05 * Math.sin(t * 2));
+    halo(86, 129, 10, "#ffe46b", 0.44 + 0.06 * Math.sin(t * 4));
   }
   for (let i = 0; i < 29; i++) {
     const x = Math.round(6 + ((i * 131) % 304) + 5 * Math.cos(t * 0.34 + i));
@@ -81,7 +88,8 @@ function paintGarden() {
   map.width = 640;
   map.height = 400;
   const c = map.getContext("2d")!;
-  c.drawImage(groveImage, 0, 0, 640, 400);
+  c.drawImage(garden, 0, 0, 640, 400);
+  c.translate(-320, 0);
   const { box, dot, glow } = brushes(c);
   let seed = 204;
   const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
@@ -89,7 +97,7 @@ function paintGarden() {
     c.save();
     c.translate(cx, 276);
     const colors =
-      cx === 160
+      cx === PONDS[0]
         ? ["#151d37", "#223853", "#235268", "#287374"]
         : ["#221c3b", "#373454", "#334461", "#286064"];
     for (let y = -68; y <= 68; y++) {
@@ -127,7 +135,7 @@ function paintGarden() {
         box(x, y - h, 1, 1, "#ffcd67");
       }
     }
-    for (let i = 0; i < (cx === 160 ? 25 : 11); i++) {
+    for (let i = 0; i < (cx === PONDS[0] ? 25 : 11); i++) {
       const a = i * 2.38,
         x = Math.cos(a) * (68 + rand() * 22),
         y = Math.sin(a) * (39 + rand() * 14);
@@ -166,12 +174,6 @@ function paintGarden() {
     }
     c.restore();
   }
-  for (const x of [293, 344]) box(x, 113, 4, 24, "#341623");
-  for (const y of [114, 120, 126]) {
-    box(288, y, 64, 5, "#562637");
-    box(288, y, 64, 3, "#a15444");
-    box(288, y, 64, 1, "#ffb875");
-  }
   return map;
 }
 
@@ -183,9 +185,13 @@ function landscape(
   players: PlayerState[],
   now: number,
 ) {
-  if (!groveImage.naturalWidth) return;
+  if (!garden.naturalWidth) return;
   terrain ??= paintGarden();
-  c.drawImage(terrain, ox, oy, 320, 180, 0, 0, 320, 180);
+  c.drawImage(terrain, ox - 320, oy, 320, 180, 0, 0, 320, 180);
+  c.save();
+  c.translate(640 - ox, 276 - oy);
+  waterfall(c, t);
+  c.restore();
   const { box } = brushes(c);
   for (const x of PONDS) {
     c.save();
@@ -203,9 +209,9 @@ function landscape(
       }
     }
     const feeders = players.filter(
-      (p) => p.seat !== null && p.seat >= 2 && Math.abs(p.x - x) < 50 && p.emote === "🐟",
+      (p) => p.seat !== null && p.seat >= 8 && Math.abs(p.x - x) < 50 && p.emote === "🐟",
     );
-    for (let i = 0; i < (x === 160 ? 3 : 7); i++) {
+    for (let i = 0; i < (x === PONDS[0] ? 3 : 7); i++) {
       const a = t * 0.35 + i * 2.2;
       let px = (32 + i * 5) * Math.sin(a),
         py = 10 + Math.cos(a) * (9 + 3 * i);
@@ -230,5 +236,70 @@ function landscape(
       if (Math.sin(t * 1.6 + i * 5) > 0.65) box(81 * Math.cos(a), 11 + 29 * Math.sin(a), 3, 1, "#ffe9dcb0");
     }
     c.restore();
+  }
+}
+
+// Twin cascades spill over mossy basalt into the channel between the ponds.
+function waterfall(c: CanvasRenderingContext2D, t: number) {
+  const { box, glow } = brushes(c);
+  for (let y = -14; y <= 27; y++) {
+    const w = Math.round(64 - 0.015 * (y - 6) ** 2);
+    box(-w, y, 2 * w, 1, y > 24 ? "#122e30" : y > 21 ? "#174749" : y > 13 ? "#206069" : "#278087");
+    for (let i = 0; i < 4; i++) box(Math.sin(y * 17 + i * 42 + t * 0.4) * 48, y, 3 + i * 2, 1, "#95f9ed55");
+  }
+  for (let row = 0; row < 7; row++) {
+    for (let i = -3; i <= 3; i++) {
+      const h = Math.sin(i * 42 + row * 94),
+        x = i * 13 + h * 3,
+        y = -79 + row * 13 + Math.abs(i) * 3;
+      if (row === 0 && Math.abs(i) > 2) continue;
+      box(x - 8, y, 17, 17, "#15282e");
+      box(x - 7, y, 12, 13, h > 0 ? "#294749" : "#203837");
+      box(x - 6, y, 10, 3, "#427161");
+      box(x - 7, y - 2, 16, 3, "#396341");
+      box(x - 5, y - 3, 10, 2, "#87a657");
+      for (let j = 0; j < 4; j++)
+        box(x - 6 + j * 4, y, 1, 3 + Math.round(3 * Math.sin(i * j + row)), "#597c36");
+      if (h > 0.25) {
+        box(x - 3, y - 5, 5, 3, "#e85f95");
+        box(x - 2, y - 6, 2, 2, "#ffc3c1");
+      }
+    }
+  }
+  for (const [cx, top, width] of [
+    [-10, -78, 24],
+    [19, -55, 11],
+  ]) {
+    glow(cx, top + 35, 39, "#50d8d54d");
+    for (let y = top; y < 9; y++) {
+      const u = (y - top) / (9 - top);
+      const w = Math.round(width * (0.5 + 0.19 * u ** 5));
+      const x = cx + Math.round(Math.sin(u * 3) * 2);
+      box(x - w, y, w * 2, 1, "#58c7c9");
+      box(x - w + 2, y, w, 1, "#97e6dc");
+      box(x + 3, y, w - 4, 1, "#3398b0");
+      if (y < top + 3) box(x - w - 1, y, 2 * w + 2, 1, "#dbfff0");
+    }
+    for (let i = 0; i < 30; i++) {
+      const u = (i * 0.618 + t * (0.45 + (i % 5) * 0.1)) % 1;
+      const y = top + (8 - top) * u ** 1.6;
+      box(
+        cx + Math.sin(i * 43) * width * 0.5,
+        y,
+        (i % 3) + 1,
+        3 + Math.round(u * 8),
+        i % 2 ? "#e3fff6aa" : "#c2fff566",
+      );
+    }
+    glow(cx, 7, 24, "#adfffbb3");
+    for (let i = 0; i < 44; i++) {
+      const u = (i * 0.47 + t * 0.85) % 1;
+      const x = cx + Math.sin(i * 3.22) * (width * 0.58 + u * 8);
+      box(x, 8 - u * (1 - u) * (i % 9) * 6, 2 + (i % 4), 2, i % 3 ? "#bafff1" : "#faffff");
+    }
+    for (let i = 0; i < 4; i++) {
+      const u = (i * 0.25 + t * 0.48) % 1;
+      box(cx - width * u, 10 + u * 10, Math.round(width * u * 2), 1, "#c5fff08c");
+    }
   }
 }
