@@ -370,7 +370,12 @@ export class RoomScene extends Phaser.Scene {
       if (this.atTable() && !this.typing()) picker.click();
     };
     this.pdfButton.onclick = chooseFile;
-    kb.on("keydown-P", (e: KeyboardEvent) => { if (!e.repeat) chooseFile(); });
+    // Open the file picker during the trusted key event, before the next game frame.
+    const pickKey = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() === "p" && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) chooseFile();
+    };
+    window.addEventListener("keydown", pickKey);
+    this.events.once("shutdown", () => window.removeEventListener("keydown", pickKey));
     picker.onchange = () => {
       const file = picker.files?.[0];
       picker.value = "";
