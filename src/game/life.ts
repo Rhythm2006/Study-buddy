@@ -98,6 +98,16 @@ export class Life {
       for (const p of s.players) {
         if (!outside && p.seat !== null) {
           steam(c, p.seat, t, p.mug);
+          if (p.reading) {
+            const x = p.seat === 6 ? 122 : p.seat === 7 ? 198 : p.x;
+            const y = p.seat < 3 ? 110 : p.seat < 6 ? 127 : 115;
+            box(x - 8, y - 3, 17, 9, "#6e3435");
+            for (const dx of [-7, 1]) {
+              box(x + dx, y - 4, 7, 8, "#ffe9b9");
+              for (const row of [-2, 0, 2]) box(x + dx + 1, y + row, 5, 1, "#c59874");
+            }
+            box(x, y - 3, 1, 8, "#aa7151");
+          }
           glow(p.x, p.y - 7, 14, "#ffca6622");
         }
         const pal = companions.get(p.id);

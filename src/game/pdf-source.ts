@@ -99,3 +99,33 @@ export async function openPdf(
     disableAutoFetch: true,
   });
 }
+
+// Read slices directly from the selected File. Never use shelf URLs or the range cache.
+export async function openLocalPdf(file: File, controller: AbortController, fail: (error: unknown) => void) {
+  const { signal } = controller;
+  const read = async (start: number, end: number) => {
+    const bytes = new Uint8Array(await file.slice(start, end).arrayBuffer());
+    signal.throwIfAborted();
+    return bytes;
+  };
+  const [pdf, first] = await Promise.all([loadPdfJs(), read(0, CHUNK)]);
+  signal.throwIfAborted();
+  if (first.length === file.size) return pdf.getDocument({ data: first });
+
+  class LocalTransport extends pdf.PDFDataRangeTransport {
+    requestDataRange(begin: number, end: number) {
+      void read(begin, end).then(bytes => this.onDataRange(begin, bytes)).catch(error => {
+        if (!signal.aborted) fail(error);
+      });
+    }
+    abort() {
+      controller.abort();
+    }
+  }
+  return pdf.getDocument({
+    range: new LocalTransport(file.size, first, true),
+    rangeChunkSize: CHUNK,
+    disableStream: true,
+    disableAutoFetch: true,
+  });
+}
