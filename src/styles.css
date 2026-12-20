@@ -1311,3 +1311,9 @@ body {
 .question-form input{width:100%}
 .game-panel .score span{max-width:72%;overflow-wrap:anywhere}
 .game-panel h2,.answers .btn{overflow-wrap:anywhere}
+.rituals .pins{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:12px;margin-top:20px}
+.pins article{padding:16px 12px 12px;background:#ffdfaa;color:#512f31;box-shadow:0 4px 0 #130d1644;overflow-wrap:anywhere;border-radius:2px 2px 12px 2px}
+.pins article:nth-child(even){background:#ffcad3}
+.pins article.complete{background:#addbc3}
+.pins article:before{content:"";display:block;margin:-12px auto 6px;background:#a44b50;border-radius:50%;width:7px;height:7px}
+.rituals a{display:inline-block;text-decoration:none;margin-right:8px}

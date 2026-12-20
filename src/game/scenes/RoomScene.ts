@@ -1,3 +1,4 @@
+import { Rituals } from "../rituals";
 import { reducedMotion } from "../motion";
 import { GamePanel } from "../games";
 import { groveImage } from "../art/grove";
@@ -77,6 +78,12 @@ export class RoomScene extends Phaser.Scene {
   private hud!: Hud;
   private life!: Life;
   private net = new Net();
+  private rituals=new Rituals(this.net);
+  private candles: Phaser.GameObjects.Container[]=[];
+  private pins: Phaser.GameObjects.Rectangle[]=[];
+  private pondSeat(){
+    return this.outside && this.me.seat!==null && this.me.seat>=SEATS.length;
+  }
   private games!: GamePanel;
   private audio = new Ambience();
 
@@ -142,6 +149,15 @@ export class RoomScene extends Phaser.Scene {
 
     this.add.image(0, 0, "room-bg").setOrigin(0, 0).setDepth(0);
 
+    const board=this.add.rectangle(181,38,40,26,0x552d30).setInteractive({useHandCursor:true});
+    this.add.rectangle(181,38,36,22,0xbf8255);
+    this.add.rectangle(181,38,34,20,0x985935);
+    for(let i=0;i<8;i++){
+      const x=169+8*(i%4),y=i<4?33:42;
+      this.pins.push(this.add.rectangle(x,y,6,7,0x81472e));
+      this.add.rectangle(x,y-3,2,2,0xe37964);
+    }
+    board.on("pointerdown",()=>{if(!this.outside&&!this.typing())this.rituals.goals()});
     /* ---------------- furniture ---------------- */
     this.add.image(TABLE_ORIGIN.x, TABLE_ORIGIN.y, "table").setOrigin(0, 0).setDepth(140);
 
@@ -167,6 +183,12 @@ export class RoomScene extends Phaser.Scene {
       ease: "Sine.easeInOut",
     });
 
+    [[131,112],[161,109],[191,112],[131,132],[161,132],[191,132],[128,122],[190,122]].forEach(([x,y],i)=>{
+      const glow=this.add.image(0,-6,"glow-soft").setBlendMode(Phaser.BlendModes.ADD).setScale(.31);
+      const wax=this.add.image(0,0,"candle").setOrigin(.5,1);
+      this.candles.push(this.add.container(x,y,[wax,glow]).setDepth(144).setVisible(false));
+      this.tweens.add({targets:glow,alpha:{from:.33,to:.71},duration:490+i*31,yoyo:true,repeat:-1});
+    });
     // chair backs: top row sits behind the table, bottom row in front of sitters
     SEATS.forEach((seat, i) => {
       if (i < 3) {
@@ -400,7 +422,9 @@ export class RoomScene extends Phaser.Scene {
     this.net.onStatus = (s) => this.hud.setStatus(s);
     this.games = new GamePanel(this.net);
     this.life.activities=this.games;
-    this.activity.onclick=()=>this.openActivity();
+    this.activity.onclick=()=>this.pondSeat()?this.rituals.music():this.openActivity();
+    kb.on("keydown-G",()=>{if(!this.typing()&&!this.outside)this.rituals.goals()});
+    kb.on("keydown-M",()=>{if(!this.typing()&&this.pondSeat())this.rituals.music()});
     kb.on("keydown-C",()=>{if(!this.outside)this.openActivity()});
     kb.on("keydown-T",()=>{if(this.outside)this.openActivity()});
     const form=document.getElementById("nearby")!;
@@ -567,6 +591,15 @@ export class RoomScene extends Phaser.Scene {
       this.shelfHover = false;
       this.pendingSeatUntil = 0;
     }
+    this.rituals.sync(s);
+    const notes=Object.values(s.goals??{});
+    this.pins.forEach((pin,i)=>pin.setFillStyle(notes[i]?.done?0x9bdca8:notes[i]?i%2?0xffc5cb:0xffdf92:0x81472e));
+    const focusing=!outside && s.timer.running && s.timer.mode==="focus";
+    this.candles.forEach((c,i)=>c.setVisible(focusing && !!s.seats[i]));
+    if(!outside || s.seats.indexOf(s.you)<SEATS.length){
+      this.rituals.jam=null;
+      if(this.rituals.dialog.dataset.page==="music")this.rituals.dialog.close();
+    }
     this.games.sync(s);
     this.life.sync(s);
     this.offset = s.now - Date.now();
@@ -711,7 +744,13 @@ export class RoomScene extends Phaser.Scene {
       this.updateShelfHighlight(time);
     }
     const near=activityAt(this.outside,this.me.x,this.me.y);
-    if(this.activity.hidden!==(near===null))this.activity.hidden=near===null;
+    const music=this.pondSeat();
+    const hide=near===null&&!music;
+    if(this.activity.hidden!==hide)this.activity.hidden=hide;
+    if(music){
+      const label=this.rituals.jam?"♫ Join Jam · M":"♫ Spotify Jam · M";
+      if(this.activity.textContent!==label)this.activity.textContent=label;
+    }
     if(near!==null){
       const label=this.games.label(near);
       if(this.activity.textContent!==label)this.activity.textContent=label;
@@ -769,6 +808,7 @@ export class RoomScene extends Phaser.Scene {
   }
 
   private typing() {
+    if(this.rituals.dialog.open)return true;
     if (this.games?.dialog.open) return true;
     if (this.life?.corner.panel.open) return true;
     if (this.hud.modalOpen || this.hud.personaOpen) return true;
@@ -1005,7 +1045,7 @@ export class RoomScene extends Phaser.Scene {
           : "WASD to walk · E to sit · 1-4 to react",
       );
     } else {
-      this.hud.setHint("Walk to either side for chess · E to sit · Enter to chat");
+      this.hud.setHint("G for study goals · E to sit · Enter to chat · Chess in corners");
     }
   }
 
