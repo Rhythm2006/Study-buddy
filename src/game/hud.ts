@@ -320,7 +320,11 @@ export class Hud {
 
   /* ---------------- floating nameplates + emotes ---------------- */
 
+  private messages=new Map<string,{text:string;until:number}>();
+  chat(id:string,text:string){this.messages.set(id,{text,until:performance.now()+6500})}
   updatePlates(entries: PlateEntry[]) {
+    const now=performance.now();
+    for(const [id,m] of this.messages)if(m.until<=now)this.messages.delete(id);
     const canvas = this.canvas;
     if (!canvas) return;
     const rect = canvas.getBoundingClientRect();
@@ -348,7 +352,9 @@ export class Hud {
         plate.name.textContent = e.name;
       }
       // an emote wins for its four seconds; otherwise reading shows a steady 📖
-      const bubbleText = e.emote ?? (e.reading ? "📖" : null);
+      const speech=this.messages.get(e.id)?.text;
+      plate.bubble.classList.toggle("speech",!!speech);
+      const bubbleText = speech ?? e.emote ?? (e.reading ? "📖" : null);
       const bubbleTitle = e.reading ? `reading “${e.reading}”` : "";
       if (plate.shownBubble !== bubbleText) {
         plate.shownBubble = bubbleText;
@@ -378,7 +384,8 @@ export class Hud {
       }
       if (!visible) continue;
 
-      const sx = rect.left + e.x * scale;
+      const center=rect.left+e.x*scale;
+      const sx = speech?Math.max(112,Math.min(window.innerWidth-112,center)):center;
       const sy = rect.top + (e.y - 25) * scale;
       const position = `translate(${Math.round(sx)}px, ${Math.round(sy)}px) translate(-50%, -100%)`;
       if (plate.position !== position) {

@@ -37,12 +37,79 @@ function shuffle<T>(items: T[]) {
   }
   return a;
 }
-export type Play =
-  | { t: "play"; action: "join" | "leave" | "quiz" }
+const categories = {
+  Science: [0, 1, 7, 12, 16, 17],
+  Culture: [2, 5, 6, 9, 15, 19],
+  Geography: [4, 8, 14, 18],
+  Nature: [3, 10, 13],
+  Maths: [11],
+};
+const capitals = [
+  ["Japan", "Tokyo"],
+  ["India", "New Delhi"],
+  ["Egypt", "Cairo"],
+  ["Brazil", "Brasília"],
+  ["Kenya", "Nairobi"],
+  ["Italy", "Rome"],
+  ["Spain", "Madrid"],
+  ["Vietnam", "Hanoi"],
+  ["Greece", "Athens"],
+  ["Peru", "Lima"],
+];
+function questions(topic: string) {
+  const items = categories[topic as keyof typeof categories].map((i) => bank[i]);
+  if (topic === "Geography")
+    for (const [country, city] of capitals) {
+      items.push([
+        "Which city is the capital of " + country + "?",
+        city,
+        ...shuffle(capitals.map((c) => c[1]).filter((c) => c !== city)).slice(0, 3),
+      ]);
+    }
+  if (topic === "Nature")
+    items.push(
+      ["Which is the largest living fish?", "Whale shark", "Blue whale", "Manta ray", "Great white shark"],
+      ["Which tree produces acorns?", "Oak", "Cedar", "Maple", "Birch"],
+      ["Which bird can fly backwards under its own power?", "Hummingbird", "Ostrich", "Pelican", "Owl"],
+    );
+  if (topic === "Maths")
+    for (let i = 2; i <= 12; i++) {
+      const b = 2 + Math.floor(Math.random() * 11),
+        n = i * b;
+      items.push(["What is " + i + " × " + b + "?", String(n), String(n + i), String(n - 1), String(n + 2)]);
+    }
+  return shuffle(items);
+}
+function makeDeck(topics: unknown, custom: unknown) {
+  if (!Array.isArray(topics) || !Array.isArray(custom) || custom.length > 10 || topics.length > 5) return [];
+  const chosen = Object.keys(categories).filter((t) => topics.includes(t));
+  const deck: string[][] = [];
+  for (const row of custom) {
+    if (
+      !Array.isArray(row) ||
+      row.length !== 5 ||
+      row.some((v, i) => typeof v !== "string" || !v.trim() || v.length > (i ? 70 : 180))
+    )
+      return [];
+    const cleaned = row.map((v) => v.trim());
+    if (new Set(cleaned.slice(1).map((v) => v.toLowerCase())).size !== 4) return [];
+    deck.push(cleaned);
+  }
+  if (chosen.length) {
+    const pools = shuffle(chosen).map(questions);
+    for (let i = 0; i < 5; i++) deck.push(pools[i % pools.length].pop()!);
+  }
+  return shuffle(deck);
+}
+export type Play = (
+  | { t: "play"; action: "join" | "leave" | "stop" | "participate" }
+  | { t: "play"; action: "quiz"; topics?: string[]; custom?: string[][] }
   | { t: "play"; action: "move"; move: string; position: string }
-  | { t: "play"; action: "answer"; choice: number; round: number };
+  | { t: "play"; action: "answer"; choice: number; round: number }
+) & { table?: number };
 
 export class Games {
+  host = "";
   board = new Chess();
   sides: string[] = [];
   result = "";
@@ -86,11 +153,23 @@ export class Games {
     switch (msg.action) {
       case "quiz":
         if (this.until) return false;
-        this.deck = shuffle(bank).slice(0, 5);
+        const deck = makeDeck(msg.topics ?? Object.keys(categories), msg.custom ?? []);
+        if (!deck.length) return false;
+        this.deck = deck;
+        this.host = id;
         this.index = 0;
         this.scores.clear();
         this.scores.set(id, 0);
         this.ask(now);
+        return true;
+      case "stop":
+        if (id !== this.host || !this.until) return false;
+        this.until = 0;
+        this.phase = "finished";
+        return true;
+      case "participate":
+        if (!this.until || this.scores.has(id)) return false;
+        this.scores.set(id, 0);
         return true;
       case "answer":
         if (
@@ -155,6 +234,9 @@ export class Games {
         last: this.board.history().at(-1),
       },
       quiz: {
+        host: this.host,
+        topics: Object.keys(categories),
+        total: this.deck.length,
         phase: this.phase,
         number: this.index + 1,
         until: this.until,
@@ -167,4 +249,34 @@ export class Games {
     };
   }
 }
-export type GameView = ReturnType<Games["view"]>;
+
+// A single quiz and two independent games belong to each StudyRoom.
+export class Activities {
+  tables = [new Games(), new Games()];
+  trivia = new Games();
+  tick(now: number) {
+    return this.trivia.tick(now);
+  }
+  leave(id: string) {
+    const left = this.tables.some((table) => table.leave(id));
+    if (this.trivia.host === id) this.trivia.host = "";
+    return left;
+  }
+  play(id: string, msg: Play, now: number, near: number | "trivia" | null, account: (id: string) => string) {
+    if (["join", "leave", "move"].includes(msg.action)) {
+      if (typeof near !== "number" || near !== msg.table || !this.tables[near]) return false;
+      if (msg.action === "join" && this.tables.some((t) => t.sides.some((p) => account(p) === account(id))))
+        return false;
+      return this.tables[near].play(id, msg, now);
+    }
+    if (near !== "trivia") return false;
+    if (msg.action === "answer" && [...this.trivia.votes.keys()].some((p) => account(p) === account(id)))
+      return false;
+    return this.trivia.play(id, msg, now);
+  }
+  view(now: number) {
+    const { quiz } = this.trivia.view(now);
+    return { t: "games" as const, now, quiz, tables: this.tables.map((t) => t.view(now).chess) };
+  }
+}
+export type GameView = ReturnType<Activities["view"]>;

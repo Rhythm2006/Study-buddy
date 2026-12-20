@@ -1,7 +1,7 @@
 import { reducedMotion } from "../motion";
 import { GamePanel } from "../games";
 import { groveImage } from "../art/grove";
-import { ROOM_GATE, TRAIL, groveBlocked, GROVE_BOUNDS, GROVE_SEATS } from "../../../shared/layout";
+import { activityAt, ROOM_GATE, TRAIL, groveBlocked, GROVE_BOUNDS, GROVE_SEATS } from "../../../shared/layout";
 
 import { Life } from "../life";
 import { Companion } from "../art/pets";
@@ -399,6 +399,20 @@ export class RoomScene extends Phaser.Scene {
     this.companion.onPet = () => this.petFriend(this.me.id);
     this.net.onStatus = (s) => this.hud.setStatus(s);
     this.games = new GamePanel(this.net);
+    this.life.activities=this.games;
+    this.activity.onclick=()=>this.openActivity();
+    kb.on("keydown-C",()=>{if(!this.outside)this.openActivity()});
+    kb.on("keydown-T",()=>{if(this.outside)this.openActivity()});
+    const form=document.getElementById("nearby")!;
+    const input=document.querySelector<HTMLInputElement>("#say")!;
+    const closeChat=()=>{form.hidden=true;input.value="";input.blur()};
+    const chat=()=>{if(!this.typing()){form.hidden=false;input.focus()}};
+    document.getElementById("chat-open")!.onclick=chat;
+    document.getElementById("dismiss-chat")!.onclick=closeChat;
+    window.addEventListener("keydown",e=>{if(e.key==="Enter" && !e.repeat && !this.typing() && !(e.target instanceof HTMLButtonElement)){e.preventDefault();chat()}});
+    form.onkeydown=e=>{e.stopPropagation();if(e.key==="Escape")closeChat()};
+    form.onsubmit=e=>{e.preventDefault();if(input.value.trim())this.net.send({t:"chat",text:input.value});closeChat()};
+    this.net.onChat=(id,text)=>this.hud.chat(id,text);
     document.getElementById("gate")!.onclick = () => this.travel();
     this.net.onPositions = ({moves}) => {
       for (const [id,x,y,dir,moving] of moves) {
@@ -696,6 +710,12 @@ export class RoomScene extends Phaser.Scene {
       this.updateWash(dt);
       this.updateShelfHighlight(time);
     }
+    const near=activityAt(this.outside,this.me.x,this.me.y);
+    if(this.activity.hidden!==(near===null))this.activity.hidden=near===null;
+    if(near!==null){
+      const label=this.games.label(near);
+      if(this.activity.textContent!==label)this.activity.textContent=label;
+    }
     this.updateHints();
     this.sendMove();
 
@@ -729,6 +749,15 @@ export class RoomScene extends Phaser.Scene {
     this.prevTimer = { ...cur };
   }
 
+  private activity=document.getElementById("activity")!;
+  private openActivity(){
+    if(this.typing())return;
+    const near=activityAt(this.outside,this.me.x,this.me.y);
+    if(near===null)return;
+    // Deliver the latest position before the action, even between movement ticks.
+    if(this.me.seat===null)this.net.send({t:"move",x:this.me.x,y:this.me.y,dir:this.me.dir,moving:false,outside:this.outside});
+    this.games.show(near);
+  }
   private nearGate() {
     return this.me.seat === null && (this.outside
       ? Math.abs(this.me.x - 307) < 9
@@ -922,6 +951,7 @@ export class RoomScene extends Phaser.Scene {
 
   private updateHints() {
     if (this.shelf.isOpen || this.reader.isOpen) return; // the overlay covers the hint bar anyway
+    if(this.games.dialog.open || !document.getElementById("nearby")!.hidden)return;
     if (this.typing()) {
       this.hud.setHint(
         this.hud.modalOpen ? "pick a name to step inside" : "pick a persona — everyone will see it right away",
@@ -937,7 +967,7 @@ export class RoomScene extends Phaser.Scene {
     if (this.outside) {
       this.hud.setHint(this.me.seat !== null
         ? this.me.seat >= SEATS.length ? "F to feed koi · E to stand · Space to focus" : "E to stand · Space to focus · 1–4 to react"
-        : this.me.x < TRAIL ? (near ? "E to sit · Walk right → ponds and falls" : "Walk right → ponds and falls")
+        : this.me.x < TRAIL ? (near ? "E to sit · ← Trivia by tree · ponds →" : "← Trivia by tree · ponds →")
         : near ? "E to sit together" : "← Bench · Lotus pond · Falls · Koi pond →");
       return;
     }
@@ -975,7 +1005,7 @@ export class RoomScene extends Phaser.Scene {
           : "WASD to walk · E to sit · 1-4 to react",
       );
     } else {
-      this.hud.setHint("WASD to walk · E to sit · bookshelf top-right · Space to focus");
+      this.hud.setHint("Walk to either side for chess · E to sit · Enter to chat");
     }
   }
 

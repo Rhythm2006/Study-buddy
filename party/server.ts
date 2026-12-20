@@ -1,12 +1,12 @@
 import { Directory, SESSION } from "./directory";
 export { Directory };
-import { Games } from "./games";
+import { Activities } from "./games";
 import { newHome, themes, gifts, type Delivery, type Home } from "../shared/home";
 import { petChoice } from "../shared/pets";
 import { servePdf, storePdf, deletePdf } from "./pdf";
 import { getServerByName, Server } from "partyserver";
 import type { Connection } from "partyserver";
-import { ROOM_GATE, groveBlocked, GROVE_SEATS, GROVE_BOUNDS, SEATS, WALK_BOUNDS, type Dir } from "../shared/layout";
+import { activityAt, CHAT_RANGE, ROOM_GATE, groveBlocked, GROVE_SEATS, GROVE_BOUNDS, SEATS, WALK_BOUNDS, type Dir } from "../shared/layout";
 import type {
   ClientMsg,
   PlayerState,
@@ -170,9 +170,15 @@ export class StudyRoom extends Server<Env> {
   private moved = new Set<string>();
   private lastFull = 0;
   private needsSnapshot = false;
-  private games = new Games();
+  private lastChat = new Map<string,number>();
+  private games = new Activities();
   private outside = new Set<string>();
   private gardenSeats: (string | null)[] = GROVE_SEATS.map(() => null);
+
+  private releaseTable(p:PlayerState){
+    const near=activityAt(this.outside.has(p.id),p.x,p.y);
+    if(this.games.tables.some((t,i)=>i!==near&&t.leave(p.id))) this.sendGames();
+  }
 
   private sendGames() {
     const data = JSON.stringify(this.games.view(Date.now()));
@@ -186,6 +192,7 @@ export class StudyRoom extends Server<Env> {
       p.seat = null;
       this.pauseIfEmpty();
     }
+    if(this.games.leave(p.id)) this.sendGames();
     if (outside) this.outside.add(p.id);
     else this.outside.delete(p.id);
     Object.assign(p, { x: outside ? 278 : ROOM_GATE.x + 8, y: outside ? 174 : ROOM_GATE.y + 7, moving: false, dir: "down" });
@@ -270,8 +277,21 @@ export class StudyRoom extends Server<Env> {
     const seats = outside ? this.gardenSeats : this.seats;
     const layout = outside ? GROVE_SEATS : SEATS;
     switch (msg.t) {
+      case "chat": {
+        if(typeof msg.text!=="string"||now-(this.lastChat.get(p.id)??0)<1000)return;
+        const text=cleanText(msg.text,120);
+        if(!text)return;
+        this.lastChat.set(p.id,now);
+        const data=JSON.stringify({t:"chat",id:p.id,text});
+        for(const c of this.getConnections()){
+          const q=this.players.get(c.id);
+          if(q && outside===this.outside.has(c.id) && Math.hypot(q.x-p.x,q.y-p.y)<=CHAT_RANGE)c.send(data);
+        }
+        return;
+      }
       case "play":
-        if (this.games.play(p.id,msg,now)) this.sendGames();
+        if(this.games.play(p.id,msg,now,activityAt(outside,p.x,p.y),id=>this.accounts.get(id)?.id??id))this.sendGames();
+        else sender.send(JSON.stringify(this.games.view(now)));
         return;
       case "gate":
         if (typeof msg.outside !== "boolean") return;
@@ -337,6 +357,7 @@ export class StudyRoom extends Server<Env> {
           p.dir = msg.dir;
           p.moving = !!msg.moving;
           this.moved.add(p.id);
+          this.releaseTable(p);
         }
         return;
       }
@@ -349,6 +370,7 @@ export class StudyRoom extends Server<Env> {
         p.seat = seat;
         p.x = layout[seat].x;
         p.y = layout[seat].y;
+        this.releaseTable(p);
         p.dir = layout[seat].dir;
         p.moving = false;
         p.emote = null;
@@ -396,13 +418,14 @@ export class StudyRoom extends Server<Env> {
     if (p && p.seat !== null) (this.outside.has(conn.id) ? this.gardenSeats : this.seats)[p.seat] = null;
     this.outside.delete(conn.id);
     if (this.games.leave(conn.id)) this.sendGames();
+    this.lastChat.delete(conn.id);
     this.lastGift.delete(conn.id);
     this.players.delete(conn.id);
     this.compact.delete(conn.id);
     this.accounts.delete(conn.id);
     this.report();
     this.pauseIfEmpty();
-    if (this.players.size === 0) { this.stopLoop(); this.games = new Games(); }
+    if (this.players.size === 0) { this.stopLoop(); this.games = new Activities(); }
     this.broadcast();
   }
 
