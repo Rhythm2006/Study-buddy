@@ -32,7 +32,7 @@
           </div>
 
           <div class="top-right">
-            <button id="persona-btn" class="btn ghost" title="change your persona">persona</button>
+            <button id="persona-btn" class="btn ghost" title="choose your look and pet">persona &amp; pets</button>
             <button id="sound-btn" class="btn ghost" title="toggle sound">sound on</button>
             <button id="name-btn" class="btn ghost" title="change your name">you</button>
           </div>
@@ -72,11 +72,15 @@
       <div id="persona-modal" class="modal hidden">
         <div class="card persona-card">
           <div class="card-eyebrow">make it yours</div>
-          <h1>choose your persona</h1>
-          <p>switch any time — everyone in the room sees the new you right away.</p>
+          <h1 id="picker-title">choose your persona</h1>
+          <div class="picker-switch">
+            <button id="looks-tab" class="btn ghost" aria-pressed="true">your look</button>
+            <button id="pets-tab" class="btn ghost" aria-pressed="false">your pet</button>
+          </div>
+          <div id="pet-grid" class="persona-grid" hidden></div>
           <div id="persona-grid" class="persona-grid"></div>
           <div class="persona-foot">
-            <span>your look is saved on this device</span>
+            <span>saved on this device</span>
             <button id="persona-done" class="btn primary" type="button">done</button>
           </div>
         </div>

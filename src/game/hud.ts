@@ -1,3 +1,5 @@
+import { PETS, type Pet } from "../../shared/pets";
+import { portrait } from "./art/pets";
 import { ROOM_W } from "../../shared/layout";
 import type { TimerState } from "../../shared/protocol";
 import { characterPreview, LOOKS } from "./art/characters";
@@ -34,6 +36,7 @@ export class Hud {
   onTimer: (action: "start" | "skip" | "reset") => void = () => {};
   onEmote: (emote: string) => void = () => {};
   onName: (name: string) => void = () => {};
+  onPet: (pet: Pet) => void = () => {};
   onPersona: (look: number) => void = () => {};
 
   private canvas: HTMLCanvasElement | null = null;
@@ -104,6 +107,31 @@ export class Hud {
     this.nameBtn.addEventListener("click", () => this.showModal(this.input.value));
 
     this.buildPersonaGrid();
+    const pets = el<HTMLDivElement>("pet-grid");
+    const looksTab = el<HTMLButtonElement>("looks-tab");
+    const petsTab = el<HTMLButtonElement>("pets-tab");
+    const switchPicker = (showPets: boolean) => {
+      pets.hidden = !showPets;
+      this.personaGrid.hidden = showPets;
+      petsTab.setAttribute("aria-pressed", String(showPets));
+      looksTab.setAttribute("aria-pressed", String(!showPets));
+      el("picker-title").textContent = showPets ? "choose your companion" : "choose your persona";
+    };
+    looksTab.onclick = () => switchPicker(false);
+    petsTab.onclick = () => switchPicker(true);
+    for (const pet of PETS) {
+      const button = document.createElement("button");
+      button.className = "persona-option";
+      button.dataset.pet = pet;
+      const label = document.createElement("span");
+      label.textContent = pet;
+      button.append(portrait(pet), label);
+      button.onclick = () => {
+        this.setPet(pet);
+        this.onPet(pet);
+      };
+      pets.append(button);
+    }
     this.personaBtn.addEventListener("click", () => {
       const active = document.activeElement;
       if (active instanceof HTMLElement) active.blur();
@@ -248,6 +276,14 @@ export class Hud {
       });
       this.personaGrid.appendChild(btn);
       this.personaButtons.push(btn);
+    });
+  }
+
+  setPet(pet: Pet) {
+    document.querySelectorAll<HTMLButtonElement>("[data-pet]").forEach(button => {
+      const selected = button.dataset.pet === pet;
+      button.classList.toggle("selected", selected);
+      button.setAttribute("aria-pressed", String(selected));
     });
   }
 

@@ -1,3 +1,5 @@
+import { Companion } from "../art/pets";
+import { petChoice, type Pet } from "../../../shared/pets";
 import Phaser from "phaser";
 import {
   BLOCKERS,
@@ -35,6 +37,8 @@ const MOTE_COUNT = 26;
 const EMOTE_MS = 4000;
 
 interface Remote {
+  companion: Companion;
+  pet: Pet;
   id: string;
   sprite: Phaser.GameObjects.Sprite;
   shadow: Phaser.GameObjects.Image;
@@ -78,6 +82,8 @@ export class RoomScene extends Phaser.Scene {
   private room = "";
   private playerName = "";
   private look = 0;
+  private pet = petChoice(localStorage.getItem("cozy-study:pet"));
+  private companion = new Companion(this);
 
   private me = {
     id: "",
@@ -327,6 +333,12 @@ export class RoomScene extends Phaser.Scene {
     this.hud.onName = (name) => this.setName(name);
     this.hud.onPersona = (look) => this.applyLook(look);
     this.hud.setPersona(this.look);
+    this.hud.setPet(this.pet);
+    this.hud.onPet = pet => {
+      this.pet = pet;
+      localStorage.setItem("cozy-study:pet", pet);
+      this.net.setHello(this.playerName || "someone", this.look, pet);
+    };
 
     /* ---------------- bookshelf + reader ---------------- */
     this.reader = new Reader();
@@ -376,7 +388,7 @@ export class RoomScene extends Phaser.Scene {
     this.net.onStatus = (s) => this.hud.setStatus(s);
     this.net.onSnapshot = (s) => this.applySnapshot(s);
     this.net.onLibrary = (ev) => this.shelf.onLibraryEvent(ev);
-    this.net.connect(this.room, this.playerName || "someone", this.look);
+    this.net.connect(this.room, this.playerName || "someone", this.look, this.pet);
 
     if (!this.playerName) {
       this.hud.showModal("");
@@ -394,7 +406,7 @@ export class RoomScene extends Phaser.Scene {
     localStorage.setItem(NAME_KEY, name);
     this.hud.hideModal();
     this.hud.setSelfName(name);
-    this.net.setHello(name, this.look);
+    this.net.setHello(name, this.look, this.pet);
     void this.audio.start();
   }
 
@@ -428,7 +440,7 @@ export class RoomScene extends Phaser.Scene {
     localStorage.setItem(LOOK_KEY, String(look));
     this.hud.setPersona(look);
     this.meSprite.setTexture(buildCharacterTexture(this, this.look));
-    this.net.setHello(this.playerName || "someone", this.look);
+    this.net.setHello(this.playerName || "someone", this.look, this.pet);
     this.audio.blip();
   }
 
@@ -530,6 +542,7 @@ export class RoomScene extends Phaser.Scene {
 
     for (const [id, r] of this.remotes) {
       if (!seen.has(id)) {
+        r.companion.destroy();
         r.sprite.destroy();
         r.shadow.destroy();
         this.remotes.delete(id);
@@ -555,6 +568,8 @@ export class RoomScene extends Phaser.Scene {
     const sprite = this.add.sprite(p.x, p.y, key, 0).setOrigin(0.5, 1).setDepth(p.y);
     return {
       id: p.id,
+      pet: petChoice(p.pet),
+      companion: new Companion(this),
       sprite,
       shadow,
       name: p.name,
@@ -574,6 +589,7 @@ export class RoomScene extends Phaser.Scene {
 
   private updateRemote(r: Remote, p: PlayerState) {
     r.name = p.name;
+    r.pet = petChoice(p.pet);
     r.dir = p.dir;
     r.moving = p.moving;
     r.emote = p.emote;
@@ -717,7 +733,8 @@ export class RoomScene extends Phaser.Scene {
     return false;
   }
 
-  private updateMe(_dt: number) {
+  private updateMe(dt: number) {
+    this.companion.follow(this.pet, this.me.x, this.me.y, this.me.seat !== null, dt);
     const m = this.me;
     const frame =
       m.seat !== null ? charFrame(m.dir, false, 0) : charFrame(m.dir, m.moving, Math.floor(m.anim));
@@ -744,6 +761,7 @@ export class RoomScene extends Phaser.Scene {
       if (moving) r.phase += dt * 9;
       r.sprite.setFrame(charFrame(r.dir, moving, Math.floor(r.phase)));
       r.sprite.setPosition(r.rx, r.ry);
+      r.companion.follow(r.pet, r.rx, r.ry, r.seat !== null, dt);
       r.sprite.setDepth(r.ry + (r.seat !== null ? 0.2 : 0));
       r.shadow.setPosition(r.rx, r.ry - 1);
       r.shadow.setDepth(r.ry - 0.5);

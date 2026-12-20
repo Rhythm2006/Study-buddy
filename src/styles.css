@@ -1235,3 +1235,15 @@ body {
     bottom: 120px;
   }
 }
+
+.persona-card { max-height: 92dvh; overflow-y: auto; }
+.persona-grid[hidden] { display: none; }
+.picker-switch { display: flex; gap: 8px; margin: 14px 0; }
+.picker-switch button { flex: 1; }
+.picker-switch [aria-pressed="true"] { color: #ffdaaa; border-color: #ecb780; background: #ffc98a19; }
+#pet-grid canvas { width: 64px; height: 64px; image-rendering: pixelated; }
+@media (max-width: 480px) {
+  #pet-grid canvas { width: 40px; height: 40px; }
+  #pet-grid .persona-option { padding-inline: 2px; }
+  #pet-grid span { font-size: 9px; }
+}

@@ -1,3 +1,4 @@
+import type { Pet } from "./pets";
 import type { LibraryEvent } from "./books";
 import type { Dir } from "./layout";
 
@@ -5,6 +6,7 @@ export interface PlayerState {
   id: string;
   name: string;
   look: number;
+  pet: Pet;
   x: number;
   y: number;
   dir: Dir;
@@ -45,7 +47,7 @@ export interface Snapshot {
 }
 
 export type ClientMsg =
-  | { t: "hello"; name: string; look: number }
+  | { t: "hello"; name: string; look: number; pet?: Pet }
   | { t: "move"; x: number; y: number; dir: Dir; moving: boolean }
   | { t: "sit"; seat: number }
   | { t: "stand" }
