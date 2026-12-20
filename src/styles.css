@@ -1279,3 +1279,26 @@ body {
 #grove-books[hidden] { display: none; }
 #corner #sakura { background-size: cover; background-position: center; color: white; min-width: 100px; text-shadow: 0 1px 3px #241120; }
 #corner #sakura[aria-pressed=true] { outline: 2px solid var(--accent); }
+
+.game-panel{width:min(94vw,490px);max-height:94dvh;overflow:auto;background:linear-gradient(145deg,#322337,#191622);border:1px solid #805968;border-radius:24px;color:#fff0df;padding:22px;box-shadow:0 16px 80px #100914a8;margin:auto;font:15px/1.45 system-ui}
+.game-panel::backdrop{background:#100b19b8;backdrop-filter:blur(4px)}
+.game-panel h2,.game-panel h3{font-family:Georgia,serif;color:#ffdbb5;margin:18px 0 12px;line-height:1.25}
+.game-panel p{color:#e8cecc;margin:14px 0}
+.game-bar,.score{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.game-bar button:last-child,.score strong{margin-left:auto}
+.game-bar span{font-size:13px;overflow-wrap:anywhere}
+.score{border-top:1px solid #ffffff19;padding:9px 0;margin-top:8px}
+.answers{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.answers .btn{border-radius:12px;min-height:56px;white-space:normal}
+.answers .btn:disabled{opacity:1}
+.answers .picked{background:#784761}
+.answers .right{background:#356c58}
+.chessboard{display:grid;grid-template-rows:repeat(8,minmax(0,1fr));grid-template-columns:repeat(8,1fr);width:min(100%,55dvh);aspect-ratio:1;margin:14px auto 0;overflow:hidden;border-radius:10px}
+.tile{position:relative;display:grid;place-items:center;background:#f2d7af;color:#251d32;border:0;padding:0;font: min(8vw,5.1dvh,39px)/1 "DejaVu Sans",serif;cursor:pointer;opacity:1}
+.tile.dark{background:#b47b76}
+.tile.white{color:#fffdf3;text-shadow:0 1px 2px #180d22;-webkit-text-stroke:1px #472838}
+.tile.selected{background:#e8ad58}
+.tile.target{box-shadow:inset 0 0 0 4px #287a62}
+.tile.target::after{content:"";width:22%;height:22%;border-radius:50%;background:#216956ac;position:absolute}
+.tile small{position:absolute;font:10px system-ui;color:#452a38;text-shadow:none;-webkit-text-stroke:0}
+.rank{top:0;left:2px}.file{bottom:0;right:2px}

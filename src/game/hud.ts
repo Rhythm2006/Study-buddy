@@ -196,7 +196,7 @@ export class Hud {
     }, ms);
   }
 
-  setTimer(timer: TimerState, offsetMs: number, seatedCount: number, outside = false) {
+  setTimer(timer: TimerState, offsetMs: number, seatedCount: number) {
     const now = Date.now() + offsetMs;
     const remaining = timer.running ? Math.max(0, timer.endsAt - now) : timer.remaining;
     const totalSec = Math.ceil(remaining / 1000);
@@ -216,7 +216,7 @@ export class Hud {
         : "ready to focus";
     const sub = timer.paused
       ? "paused · sit down to continue"
-      : `${seatedCount || "nobody"} ${outside ? "seated in the grove" : "at the table"}`;
+      : `${seatedCount || "nobody"} seated across both areas`;
 
     if (time !== this.lastTime) {
       this.lastTime = time;

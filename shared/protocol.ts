@@ -44,6 +44,8 @@ export interface Snapshot {
   now: number;
   you: string;
   room: string;
+  roster: Record<string,string>;
+  seatedCount: number;
   players: PlayerState[];
   home: Home;
   seats: (string | null)[];
@@ -51,14 +53,16 @@ export interface Snapshot {
 }
 
 export type ClientMsg =
+  | import("../party/games").Play
+  | { t:"gate"; outside:boolean }
   | { t: "hello"; name: string; look: number; pet?: Pet; petName?: string; mug?: number; offset?: number }
   | { t:"gift"; kind:Gift; to:string; text?:string }
   | { t:"decorate"; theme:Home["theme"] }
-  | { t: "move"; x: number; y: number; dir: Dir; moving: boolean }
+  | { t: "move"; outside?: boolean; x: number; y: number; dir: Dir; moving: boolean }
   | { t: "sit"; seat: number }
   | { t: "stand" }
   | { t: "emote"; emote: string }
   | { t: "reading"; title: string | null }
   | { t: "timer"; action: "start" | "skip" | "reset" };
 
-export type ServerMsg = Snapshot | LibraryEvent | Delivery;
+export type ServerMsg = import("../party/games").GameView | Snapshot | LibraryEvent | Delivery;
