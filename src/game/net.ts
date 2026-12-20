@@ -1,3 +1,4 @@
+import type { Pet } from "../../shared/pets";
 import PartySocket from "partysocket";
 import type { LibraryEvent } from "../../shared/books";
 import type { ClientMsg, ServerMsg, Snapshot } from "../../shared/protocol";
@@ -7,7 +8,7 @@ export type NetStatus = "connecting" | "online" | "offline";
 export class Net {
   private socket: PartySocket | null = null;
   private helloTimer: ReturnType<typeof setTimeout> | null = null;
-  private hello = { name: "someone", look: 0 };
+  private hello = { name: "someone", look: 0, pet: "none" as Pet };
 
   status: NetStatus = "connecting";
   onSnapshot: (s: Snapshot) => void = () => {};
@@ -18,8 +19,8 @@ export class Net {
     return this.status === "online" && this.socket?.readyState === WebSocket.OPEN;
   }
 
-  connect(room: string, name: string, look: number) {
-    this.hello = { name, look };
+  connect(room: string, name: string, look: number, pet: Pet) {
+    this.hello = { name, look, pet };
     // Same-origin by default: Vite proxies /parties to the local Worker in dev,
     // and in production the Worker itself serves both the page and the rooms.
     // VITE_PARTY_HOST overrides this when the client is hosted elsewhere.
@@ -31,7 +32,7 @@ export class Net {
     socket.addEventListener("open", () => {
       this.clearHelloTimer();
       this.setStatus("online");
-      this.send({ t: "hello", name: this.hello.name, look: this.hello.look });
+      this.send({ t: "hello", ...this.hello });
     });
     socket.addEventListener("close", () => {
       this.setStatus("connecting");
@@ -54,9 +55,9 @@ export class Net {
     this.armOfflineTimer();
   }
 
-  setHello(name: string, look: number) {
-    this.hello = { name, look };
-    this.send({ t: "hello", name, look });
+  setHello(name: string, look: number, pet: Pet) {
+    this.hello = { name, look, pet };
+    this.send({ t: "hello", ...this.hello });
   }
 
   send(msg: ClientMsg) {

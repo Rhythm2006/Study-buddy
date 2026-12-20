@@ -1,3 +1,4 @@
+import { petChoice } from "../shared/pets";
 import { servePdf, storePdf, deletePdf } from "./pdf";
 import { getServerByName, routePartykitRequest, Server } from "partyserver";
 import type { Connection } from "partyserver";
@@ -159,6 +160,7 @@ export class StudyRoom extends Server<Env> {
       id: conn.id,
       name: "someone",
       look: Math.floor(Math.random() * 8),
+      pet: "none",
       x: 160,
       y: 162,
       dir: "up",
@@ -187,6 +189,7 @@ export class StudyRoom extends Server<Env> {
     switch (msg.t) {
       case "hello": {
         p.name = cleanName(msg.name);
+        p.pet = petChoice(msg.pet);
         p.look = Number.isFinite(msg.look) ? Math.abs(msg.look | 0) % 8 : p.look;
         break;
       }
