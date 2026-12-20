@@ -19,6 +19,9 @@ export class Rituals {
   }
   sync(s: Snapshot) {
     this.state = s;
+    if (this.dialog.open && this.dialog.dataset.page === "goals") this.renderGoals(s);
+  }
+  private renderGoals(s: Snapshot) {
     const rows = Object.entries(s.goals ?? {}).map(([id, g]) => {
       const note = document.createElement("article");
       const name = document.createElement("strong");
@@ -43,6 +46,7 @@ export class Rituals {
     const s = this.state;
     if (!s) return;
     const d = this.open("goals", "Study goals");
+    this.renderGoals(s);
     const mine = s.goals?.[s.you];
     const form = document.createElement("form");
     form.className = "question-form";
