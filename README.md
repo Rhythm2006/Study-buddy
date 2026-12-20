@@ -180,3 +180,14 @@ Sounds mixes eight generated loops locally. Choose a preset, then adjust each
 track. The main sound switch mutes the whole mix.
 
 Run `node --test tests/*.test.mjs` on Node 24 for weather, events and PDF tests.
+
+## Sakura grove
+
+In **Cozy corner → Home → Room theme**, choose **sakura** to take everyone
+outdoors. Choose amber, rose or pine to return inside. Seats and the shared
+timer carry over. Walk along the path and press E near the bench or grass to
+sit. The bookshelf remains available from the bottom controls.
+
+The generated background in `src/assets/sakura.png` is based on the supplied
+reference. Lantern light, fireflies and petals are separate animated layers.
+Reduced motion keeps the lights steady and turns off falling petals.

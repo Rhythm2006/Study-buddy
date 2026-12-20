@@ -7,7 +7,7 @@ const game = new Phaser.Game({
   parent: "game",
   width: ROOM_W,
   height: ROOM_H,
-  backgroundColor: "#120d18",
+  transparent: true,
   pixelArt: true,
   roundPixels: true,
   antialias: false,

@@ -1,7 +1,7 @@
 export const gifts = ["drink", "blanket", "firefly", "pet", "note", "postcard"] as const;
 export type Gift = (typeof gifts)[number];
 export type Delivery = { t: "delivery"; kind: Gift; from: string; to: string; by: string; text: string };
-export const themes = ["amber", "rose", "pine"] as const;
+export const themes = ["amber", "rose", "pine", "sakura"] as const;
 export interface Home {
   minutes: number;
   theme: (typeof themes)[number];
