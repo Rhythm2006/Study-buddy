@@ -12,6 +12,7 @@ function el<T extends HTMLElement>(id: string): T {
 }
 
 export interface PlateEntry {
+  frontSeat?: boolean;
   id: string;
   x: number;
   y: number;
@@ -386,7 +387,9 @@ export class Hud {
 
       const center=rect.left+e.x*scale;
       const sx = speech?Math.max(112,Math.min(window.innerWidth-112,center)):center;
-      const sy = rect.top + (e.y - 25) * scale;
+      const byChair = !!e.frontSeat && !speech && !e.emote;
+      plate.root.classList.toggle("by-chair", byChair);
+      const sy = rect.top + (e.y + (byChair ? 8 : -25)) * scale;
       const position = `translate(${Math.round(sx)}px, ${Math.round(sy)}px) translate(-50%, -100%)`;
       if (plate.position !== position) {
         plate.root.style.transform = position;

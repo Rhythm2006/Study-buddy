@@ -539,9 +539,9 @@ export const MUG_SPOTS: { x: number; y: number }[] = SEATS.map((_, i) => {
     case 5:
       return { x: 200, y: 126 };
     case 6:
-      return { x: 117, y: 119 };
+      return { x: 127, y: 116 };
     default:
-      return { x: 197, y: 119 };
+      return { x: 188, y: 116 };
   }
 });
 

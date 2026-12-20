@@ -159,34 +159,12 @@ export function backdrop(c: CanvasRenderingContext2D, now: number, home: Home) {
         if (home.minutes >= 60 && i % 6 === 0) box(dx, 19 + i * 2, 2, 2, "#ffa3a0");
       }
   }
-  // Quilted reading nook, rocker and floor cushion.
-  for (let j = 0; j < 3; j++)
-    box(6 + j * 4, 86 - j * 2, 65 - j * 8, 17 + j * 4, j === 0 ? dark : j === 1 ? fabric : trim);
-  dot(24, 86, 14, fabric);
-  box(10, 84, 29, 11, fabric);
-  box(16, 77, 16, 9, trim);
-  box(22, 83, 15, 12, "#795073");
-  for (let i = 0; i < 5; i++) box(23 + i * 3, 84, 1, 13, "#f1c8b3");
-  const rock = Math.round(Math.sin(t * 0.9));
-  for (let i = 0; i < 4; i++) box(46 + i * 4 + rock, 68, 2, 22, wood);
-  box(44 + rock, 67, 18, 3, wood);
-  box(44, 84, 21, 5, fabric);
-  box(43, 89, 23, 3, wood);
-  box(47, 92, 2, 5, wood);
-  box(60, 92, 2, 5, wood);
-  box(42, 97, 25, 2, dark);
-  box(40, 95, 3, 2, dark);
-  box(67, 95, 3, 2, dark);
+  // Floor cushion by the lamp.
   box(256, 140, 22, 8, dark);
   box(257, 138, 20, 8, fabric);
   box(260, 137, 14, 2, trim);
   box(258, 145, 18, 1, "#623447");
   for (let i = 0; i < 3; i++) box(261 + i * 5, 141, 2, 1, trim);
-  for (let i = 0; i < 13; i++) box(12 + i * 4, 100, 2, 2, trim);
-  box(43, 85, 3, 4, trim);
-  box(62, 85, 3, 4, trim);
-  box(47, 86, 14, 1, trim);
-  for (let i = 0; i < 3; i++) box(17 + i * 5, 79, 2, 2, cream);
   for (let x = 8; x < 320; x += 14) {
     const y = Math.round(7 + 0.16875 * x - 0.000546875 * x * x) + 3;
     const color = hour < 0.1 ? "hsl(" + ((t * 14 + x) % 360) + " 92% 75%)" : trim;
@@ -210,4 +188,48 @@ export function steam(c: CanvasRenderingContext2D, seat: number, t: number, mug:
     const rise = (t * 4 + i * 4) % 8;
     box(x + 2 + Math.sin(rise), y - rise, 1, 2, "#ffecc9a0");
   }
+}
+
+// Freestanding corkboard, with the same eight visible pins as the wall board.
+export function easel(c: CanvasRenderingContext2D, goals: {done:boolean}[]) {
+  const {box,heart} = brushes(c);
+  const ink="#40212a", wood="#925036", rim="#e5a768";
+  box(32,100,42,3,"#29182965");
+  box(48,54,6,45,ink);
+  box(49,55,3,43,wood);
+  for (let i=0;i<15;i++) {
+    for(const sign of [-1,1]){
+      const x=49+sign*(9+Math.floor(i/2));
+      box(x,87+i,5,1,ink);
+      box(x+1,87+i,3,1,wood);
+      box(x+1,87+i,1,1,rim);
+    }
+  }
+  box(28,59,46,31,ink);
+  box(29,60,44,28,wood);
+  box(29,60,44,1,rim);
+  box(31,62,40,24,"#693931");
+  box(32,63,38,22,"#b27449");
+  box(26,87,50,3,ink);
+  box(26,87,50,1,rim);
+  box(36,57,30,9,ink);
+  box(37,58,28,7,"#365453");
+  // Five hand-lettered capitals at native pixel resolution.
+  [0b111100101101111,0b111101101101111,0b010101111101101,0b100100100100111,0b111100111001111].forEach((glyph,i)=>{
+    for(let k=0;k<15;k++)if(glyph & (1<<(14-k)))box(42+i*4+k%3,59+Math.floor(k/3),1,1,"#ffe8ad");
+  });
+  for(let i=0;i<8;i++){
+    const x=34+9*(i%4),y=i<4?68:77;
+    const g=goals[i];
+    if(g){
+      box(x+1,y+1,7,7,"#693933");
+      box(x,y,7,7,g.done?"#a4dec2":i%2?"#ffc5cb":"#ffdf92");
+      box(x+1,y+2,5,1,"#986047");
+      box(x+1,y+4,3,1,"#986047");
+      if(g.done)box(x+5,y+5,2,2,"#358368");
+    }
+    box(x+3,y,2,2,"#843438");
+    box(x+3,y,1,1,"#ffa796");
+  }
+  heart(66,64);
 }
