@@ -1,0 +1,143 @@
+# cozy study
+
+A tiny pixel-art room where you can pull up a chair, start a shared pomodoro
+with whoever is around, and get some work done together — no chat, no feed,
+just a warm lamp, rain on the window, and other people quietly focusing.
+
+Built with **Phaser 3** (320×180 pixel canvas, integer-scaled) and
+**PartyServer** on **Cloudflare Workers + Durable Objects** (one stateful room
+object per URL). All art and sound are generated in code — there are no image
+or audio files.
+
+**Live:** https://cozy-study.cozy-study.workers.dev
+
+## Run it
+
+```bash
+npm install
+npm run dev
+```
+
+- Web client: http://localhost:5173 (Vite, hot reload)
+- Room server: http://localhost:8787 (`wrangler dev`, real workerd + Durable Objects)
+
+`npm run dev` builds once, then starts both; Vite proxies `/parties` to the
+local room server so the client always talks to its own origin. Open a room,
+copy the invite link, and open it in a second browser tab (or send it to a
+friend) to see each other.
+
+If the room server isn't running, the app falls back to a solo timer and keeps
+trying to reconnect.
+
+### Run the production build locally
+
+```bash
+npm run build      # or let `npm run dev:room` be preceded by a build
+npm run dev:room   # Worker serves dist/ AND the rooms at http://localhost:8787
+```
+
+`npm run preview` (http://localhost:4173) also works, proxying `/parties` to
+the local `dev:room` server. In production the Worker serves both the page and
+the rooms, so neither proxy is involved.
+
+## How to play
+
+| Input | Action |
+| --- | --- |
+| `WASD` / arrows | walk around the room (does nothing while seated) |
+| `E` | sit at the nearest free chair / stand up — the only way out of a chair |
+| `Space` | start a 25-minute focus session, or resume a paused one |
+| `1` – `4` | emote (👋 ☕ 💛 ✨) |
+| bottom buttons | start / resume, skip to break, end break, reset |
+| `persona` button | pick one of 8 looks; applies instantly and syncs to everyone |
+
+- There are **8 seats** around the common table. Sitting down puts a mug on the
+  table for you.
+- **Sitting locks you in.** Arrow/WASD keys don't walk you out of the chair;
+  only `E` stands you up.
+- The timer is **shared by the room**: 25 min focus → 5 min break → done. It is
+  owned by the server so everybody sees the same clock.
+- **Leaving pauses the clock exactly where it is.** When nobody is left at the
+  table, the remaining time freezes (the panel dims to "paused"). Sitting back
+  down — or pressing Space / "resume" — continues from that same second. If
+  someone else is still seated, the timer keeps running when you leave.
+- **Personas** are 8 color palettes (`clay`, `moss`, `lilac`, `honey`, `sea`,
+  `rose`, `oat`, `jade`). Pick one from the `persona` button; it's stored on
+  your device and broadcast to the room.
+- The room code lives in the URL (`?room=ABCD`), so inviting someone is just
+  sharing the link.
+
+## How it's built
+
+```
+src/
+  main.ts                    Phaser boot + integer canvas scaling
+  styles.css                 HUD, panel, modal, nameplate styling
+  game/
+    scenes/RoomScene.ts      world, input, movement, timer, rendering, sync
+    net.ts                   PartySocket wrapper (status, reconnect, hello)
+    audio.ts                 Web Audio rain + chimes (no audio files)
+    hud.ts                   DOM HUD, floating nameplates and emote bubbles
+    room-code.ts             ?room= code handling
+    art/
+      room.ts                pixel-art room, furniture, glows, vignette
+      characters.ts          13-frame walk/idle sprite sheets x 8 looks
+party/
+  server.ts                  authoritative room (Durable Object): players, seats, shared timer
+wrangler.jsonc               Worker config: room server + static dist/ + Durable Object binding
+shared/
+  layout.ts                  seats, blockers, walk bounds, timing constants
+  timer.ts                   pure timer transitions (start/pause/resume/flip), shared by server + solo fallback
+  protocol.ts                message + snapshot types
+```
+
+- **Client:** renders at 320×180 with `pixelArt: true` and is CSS-scaled by
+  whole-number multiples only. The world is one fixed room (no scrolling
+  camera), which keeps the art direction tight.
+- **Server:** a `StudyRoom` Durable Object per room, routed at
+  `/parties/main/<room>`. Holds the player list, seat assignments and the timer
+  — including pausing/resuming it. Broadcasts a full snapshot at 10 Hz while
+  anyone is connected. Clients send movement at up to ~12 Hz and interpolate
+  remote avatars locally.
+- **Timer durability:** the timer is mirrored to Durable Object storage on every
+  change. If the object is recycled or redeployed mid-session, it comes back
+  **paused where it stopped** (never reset). Players and seats are tied to live
+  connections, so after a recycle everyone simply sits back down to continue.
+- **Solo fallback:** if the socket is down, movement and the timer keep working
+  locally; the timer state lives only in the tab.
+
+## What's next
+
+- **Room codes / visiting friends** — already works through the URL; a nicer
+  "copy invite" confirmation and a "who's here" list would round it out.
+- **Decorating** — layout + placed items serialized to room storage.
+- **The growing plant** — a plant in the corner that only grows while you
+  focus. Visible accumulation, no points.
+- **Real art** — the procedural art is here to prove the feel and can be
+  swapped for commissioned tilesets without touching the netcode.
+
+## Deploying
+
+Deployed on **your own Cloudflare account** (free plan is enough):
+
+```bash
+npx wrangler login   # once
+npm run deploy       # typecheck + vite build + wrangler deploy
+```
+
+That uploads the Worker (`cozy-study`), its `StudyRoom` Durable Object and the
+built client in `dist/` as static assets. Everything is served from one host:
+
+```
+https://cozy-study.cozy-study.workers.dev
+```
+
+(`<worker-name>.<your-workers-dev-subdomain>.workers.dev`, both configurable in
+`wrangler.jsonc` / the Cloudflare dashboard.) `npm run tail` streams live logs.
+
+The Durable Object class migration is declared in `wrangler.jsonc`
+(`new_sqlite_classes: ["StudyRoom"]`); no extra setup is needed on redeploys.
+
+To host the client separately (Netlify, Vercel, Cloudflare Pages…) while the
+rooms stay on Workers, build with `VITE_PARTY_HOST=cozy-study.cozy-study.workers.dev`
+so the client connects to that room host instead of its own origin.

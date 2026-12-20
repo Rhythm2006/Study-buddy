@@ -1,0 +1,810 @@
+import { getServerByName, routePartykitRequest, Server } from "partyserver";
+import type { Connection } from "partyserver";
+import { SEATS, WALK_BOUNDS, type Dir } from "../shared/layout";
+import type {
+  ClientMsg,
+  PlayerState,
+  Snapshot,
+  TimerState,
+} from "../shared/protocol";
+import {
+  BOOK_ID_RE,
+  BREAK_ONLY_CODE,
+  BREAK_ONLY_MESSAGE,
+  CLIENT_ID_RE,
+  MAX_AUTHOR,
+  MAX_BOOK_BYTES,
+  MAX_BOOKS_PER_ROOM,
+  MAX_NOTE,
+  MAX_READING_TITLE,
+  MAX_TITLE,
+  ROOM_CODE_RE,
+  bookKey,
+  type BookComment,
+  type BookDetail,
+  type BookSummary,
+  type LibraryEvent,
+  type LibraryEventKind,
+} from "../shared/books";
+import {
+  flipTimer,
+  idleTimer,
+  pauseTimer,
+  startOrResume,
+} from "../shared/timer";
+
+const TICK_MS = 100;
+const DIRS: Dir[] = ["down", "left", "right", "up"];
+
+interface Env {
+  Main: DurableObjectNamespace;
+  /** KV namespace holding the PDF bytes (free plan friendly; 25 MB per value) */
+  BOOKS: KVNamespace;
+}
+
+interface BookRow {
+  id: string;
+  title: string;
+  author: string;
+  uploader_id: string;
+  uploader_name: string;
+  size: number;
+  created_at: number;
+  rating_avg: number;
+  rating_count: number;
+  comment_count: number;
+}
+
+interface CommentRow {
+  id: string;
+  book_id: string;
+  author_id: string;
+  author_name: string;
+  author_look: number;
+  body: string;
+  created_at: number;
+}
+
+interface BookMeta {
+  id: string;
+  title: string;
+  author: string;
+  uploaderId: string;
+  uploaderName: string;
+  size: number;
+}
+
+type AddBookResult = { ok: true; book: BookSummary } | { ok: false; error: string };
+type SimpleResult = { ok: boolean; error?: string };
+
+/**
+ * One Durable Object per room (`/parties/main/<room>`).
+ * Holds the player list, seat assignments, the shared timer and the room's
+ * bookshelf catalogue (books, ratings, notes) in its SQLite storage.
+ */
+export class StudyRoom extends Server<Env> {
+  players = new Map<string, PlayerState>();
+  seats: (string | null)[] = SEATS.map(() => null);
+  timer: TimerState = idleTimer();
+  private loop: ReturnType<typeof setInterval> | null = null;
+
+  /**
+   * Called once before any connection/request is handled. Creates the shelf
+   * tables and restores the shared clock from Durable Object storage so a
+   * recycle (deploy, eviction) never wipes a session. If nobody is here to
+   * keep it going, it comes back paused exactly where it stopped — same rule
+   * as everyone standing up.
+   */
+  async onStart() {
+    this.ctx.storage.sql.exec(`
+      CREATE TABLE IF NOT EXISTS books (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        author TEXT NOT NULL DEFAULT '',
+        uploader_id TEXT NOT NULL,
+        uploader_name TEXT NOT NULL,
+        size INTEGER NOT NULL,
+        created_at INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS ratings (
+        book_id TEXT NOT NULL,
+        rater_id TEXT NOT NULL,
+        stars INTEGER NOT NULL,
+        rater_name TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        PRIMARY KEY (book_id, rater_id)
+      );
+      CREATE TABLE IF NOT EXISTS comments (
+        id TEXT PRIMARY KEY,
+        book_id TEXT NOT NULL,
+        author_id TEXT NOT NULL,
+        author_name TEXT NOT NULL,
+        author_look INTEGER NOT NULL DEFAULT 0,
+        body TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+      );
+    `);
+
+    const saved = await this.ctx.storage.get<TimerState>("timer");
+    if (!saved) return;
+    const now = Date.now();
+    if (saved.running && now >= saved.endsAt) {
+      this.timer = flipTimer(saved, saved.endsAt, false);
+    } else if (saved.running) {
+      this.timer = pauseTimer(saved, now);
+    } else {
+      this.timer = saved;
+    }
+    await this.saveTimer();
+  }
+
+  /** single place that mutates the clock, mirroring it to storage */
+  private setTimer(next: TimerState) {
+    if (next === this.timer) return;
+    this.timer = next;
+    void this.saveTimer();
+  }
+
+  private saveTimer() {
+    return this.ctx.storage.put("timer", this.timer);
+  }
+
+  /* ================================================================ */
+  /* room presence (websocket)                                        */
+  /* ================================================================ */
+
+  onConnect(conn: Connection) {
+    this.players.set(conn.id, {
+      id: conn.id,
+      name: "someone",
+      look: Math.floor(Math.random() * 8),
+      x: 160,
+      y: 162,
+      dir: "up",
+      moving: false,
+      seat: null,
+      emote: null,
+      emoteAt: 0,
+      reading: null,
+    });
+    this.startLoop();
+    this.broadcast();
+  }
+
+  onMessage(sender: Connection, raw: string | ArrayBuffer) {
+    if (typeof raw !== "string") return;
+    let msg: ClientMsg;
+    try {
+      msg = JSON.parse(raw) as ClientMsg;
+    } catch {
+      return;
+    }
+    const p = this.players.get(sender.id);
+    if (!p) return;
+    const now = Date.now();
+
+    switch (msg.t) {
+      case "hello": {
+        p.name = cleanName(msg.name);
+        p.look = Number.isFinite(msg.look) ? Math.abs(msg.look | 0) % 8 : p.look;
+        break;
+      }
+      case "move": {
+        if (p.seat !== null) break;
+        if (
+          Number.isFinite(msg.x) &&
+          Number.isFinite(msg.y) &&
+          DIRS.includes(msg.dir)
+        ) {
+          p.x = clamp(msg.x, WALK_BOUNDS.minX, WALK_BOUNDS.maxX);
+          p.y = clamp(msg.y, WALK_BOUNDS.minY, WALK_BOUNDS.maxY);
+          p.dir = msg.dir;
+          p.moving = !!msg.moving;
+        }
+        break;
+      }
+      case "sit": {
+        if (p.seat !== null) break;
+        const seat = msg.seat | 0;
+        if (seat < 0 || seat >= this.seats.length) break;
+        if (this.seats[seat] !== null) break;
+        this.seats[seat] = p.id;
+        p.seat = seat;
+        p.x = SEATS[seat].x;
+        p.y = SEATS[seat].y;
+        p.dir = SEATS[seat].dir;
+        p.moving = false;
+        p.emote = null;
+        p.emoteAt = 0;
+        // sitting back down picks the session up right where it paused
+        this.resumeIfPaused();
+        break;
+      }
+      case "stand": {
+        if (p.seat === null) break;
+        this.seats[p.seat] = null;
+        p.seat = null;
+        p.emote = null;
+        p.emoteAt = 0;
+        this.pauseIfEmpty();
+        break;
+      }
+      case "emote": {
+        if (typeof msg.emote === "string" && msg.emote.length <= 8) {
+          p.emote = msg.emote;
+          p.emoteAt = now;
+        }
+        break;
+      }
+      case "reading": {
+        // presence only: the API enforces that files can only be fetched during a break
+        p.reading =
+          typeof msg.title === "string" && msg.title.trim()
+            ? cleanText(msg.title, MAX_READING_TITLE)
+            : null;
+        break;
+      }
+      case "timer": {
+        this.handleTimer(msg.action, sender.id);
+        break;
+      }
+    }
+    this.broadcast();
+  }
+
+  onClose(conn: Connection) {
+    const p = this.players.get(conn.id);
+    if (p && p.seat !== null) this.seats[p.seat] = null;
+    this.players.delete(conn.id);
+    this.pauseIfEmpty();
+    if (this.players.size === 0) this.stopLoop();
+    this.broadcast();
+  }
+
+  handleTimer(action: "start" | "skip" | "reset", by: string) {
+    const now = Date.now();
+    if (action === "start") {
+      this.setTimer(startOrResume(this.timer, now, by));
+    } else if (action === "skip") {
+      this.setTimer(flipTimer(this.timer, now, this.anyoneSeated()));
+    } else {
+      this.setTimer(idleTimer());
+    }
+  }
+
+  anyoneSeated() {
+    return this.seats.some((id) => id !== null);
+  }
+
+  resumeIfPaused() {
+    if (!this.timer.paused) return;
+    this.setTimer(startOrResume(this.timer, Date.now(), this.timer.startedBy));
+  }
+
+  pauseIfEmpty() {
+    if (this.anyoneSeated()) return;
+    this.setTimer(pauseTimer(this.timer, Date.now()));
+  }
+
+  tick() {
+    const now = Date.now();
+    if (this.timer.running && now >= this.timer.endsAt) {
+      this.setTimer(flipTimer(this.timer, now, this.anyoneSeated()));
+    }
+    // let go of emotes once they have faded
+    for (const p of this.players.values()) {
+      if (p.emote && now - p.emoteAt > 4000) {
+        p.emote = null;
+        p.emoteAt = 0;
+      }
+    }
+    this.broadcast();
+  }
+
+  startLoop() {
+    if (this.loop) return;
+    this.loop = setInterval(() => this.tick(), TICK_MS);
+  }
+
+  stopLoop() {
+    if (this.loop) clearInterval(this.loop);
+    this.loop = null;
+  }
+
+  snapshot(you: string): Snapshot {
+    return {
+      t: "snapshot",
+      now: Date.now(),
+      you,
+      room: this.name,
+      players: [...this.players.values()],
+      seats: this.seats,
+      timer: this.timer,
+    };
+  }
+
+  broadcast() {
+    for (const conn of this.getConnections()) {
+      if (!this.players.has(conn.id)) continue;
+      conn.send(JSON.stringify(this.snapshot(conn.id)));
+    }
+  }
+
+  /* ================================================================ */
+  /* bookshelf (Durable Object RPC, called by the Worker /api routes) */
+  /* ================================================================ */
+
+  private broadcastLibrary(kind: LibraryEventKind, actorId: string, by: string, title: string) {
+    const payload = JSON.stringify({ t: "library", kind, actorId, by, title } satisfies LibraryEvent);
+    for (const conn of this.getConnections()) {
+      if (!this.players.has(conn.id)) continue;
+      conn.send(payload);
+    }
+  }
+
+  private safeClientId(raw: unknown): string {
+    const id = String(raw ?? "");
+    return CLIENT_ID_RE.test(id) ? id : "";
+  }
+
+  private rowToSummary(r: BookRow, myRating: number | null): BookSummary {
+    return {
+      id: r.id,
+      title: r.title,
+      author: r.author,
+      uploaderName: r.uploader_name,
+      size: Number(r.size) || 0,
+      createdAt: Number(r.created_at) || 0,
+      ratingAvg: Number(r.rating_avg) || 0,
+      ratingCount: Number(r.rating_count) || 0,
+      commentCount: Number(r.comment_count) || 0,
+      myRating,
+    };
+  }
+
+  private myRatings(clientId: string): Map<string, number> {
+    const map = new Map<string, number>();
+    const cid = this.safeClientId(clientId);
+    if (!cid) return map;
+    const rows = this.sql<{ book_id: string; stars: number }>`
+      SELECT book_id, stars FROM ratings WHERE rater_id = ${cid}`;
+    for (const r of rows) map.set(r.book_id, Number(r.stars));
+    return map;
+  }
+
+  listBooks(clientId: string): BookSummary[] {
+    const rows = this.sql<BookRow>`
+      SELECT b.id, b.title, b.author, b.uploader_id, b.uploader_name, b.size, b.created_at,
+        (SELECT COALESCE(AVG(stars), 0) FROM ratings r WHERE r.book_id = b.id) AS rating_avg,
+        (SELECT COUNT(*) FROM ratings r WHERE r.book_id = b.id) AS rating_count,
+        (SELECT COUNT(*) FROM comments c WHERE c.book_id = b.id) AS comment_count
+      FROM books b
+      ORDER BY b.created_at DESC`;
+    const mine = this.myRatings(clientId);
+    return rows.map((r) => this.rowToSummary(r, mine.get(r.id) ?? null));
+  }
+
+  getBookDetail(bookId: string, clientId: string): BookDetail | null {
+    const book = this.listBooks(clientId).find((b) => b.id === bookId);
+    if (!book) return null;
+    const cid = this.safeClientId(clientId);
+    const owner = this.sql<{ uploader_id: string }>`
+      SELECT uploader_id FROM books WHERE id = ${bookId}`;
+    const rows = this.sql<CommentRow>`
+      SELECT id, book_id, author_id, author_name, author_look, body, created_at
+      FROM comments WHERE book_id = ${bookId} ORDER BY created_at ASC`;
+    const comments: BookComment[] = rows.map((c) => ({
+      id: c.id,
+      bookId: c.book_id,
+      authorName: c.author_name,
+      authorLook: Number(c.author_look) || 0,
+      body: c.body,
+      createdAt: Number(c.created_at) || 0,
+      mine: !!cid && c.author_id === cid,
+    }));
+    return { book, comments, mine: !!cid && owner[0]?.uploader_id === cid };
+  }
+
+  bookCount(): number {
+    const rows = this.sql<{ n: number }>`SELECT COUNT(*) AS n FROM books`;
+    return Number(rows[0]?.n) || 0;
+  }
+
+  addBook(meta: BookMeta): AddBookResult {
+    if (!BOOK_ID_RE.test(String(meta?.id ?? ""))) return { ok: false, error: "invalid book id" };
+    if (!CLIENT_ID_RE.test(String(meta?.uploaderId ?? ""))) return { ok: false, error: "invalid client id" };
+    if (this.bookCount() >= MAX_BOOKS_PER_ROOM) {
+      return { ok: false, error: `the shelf is full (${MAX_BOOKS_PER_ROOM} books max) — remove one to make room` };
+    }
+    const title = cleanText(meta.title, MAX_TITLE) || "untitled";
+    const author = cleanText(meta.author, MAX_AUTHOR);
+    const uploaderName = cleanName(meta.uploaderName);
+    const size = Math.max(0, Math.min(MAX_BOOK_BYTES, Number(meta.size) || 0));
+    const now = Date.now();
+    this.sql`
+      INSERT INTO books (id, title, author, uploader_id, uploader_name, size, created_at)
+      VALUES (${meta.id}, ${title}, ${author}, ${meta.uploaderId}, ${uploaderName}, ${size}, ${now})`;
+    this.broadcastLibrary("added", meta.uploaderId, uploaderName, title);
+    return {
+      ok: true,
+      book: {
+        id: meta.id,
+        title,
+        author,
+        uploaderName,
+        size,
+        createdAt: now,
+        ratingAvg: 0,
+        ratingCount: 0,
+        commentCount: 0,
+        myRating: null,
+      },
+    };
+  }
+
+  removeBook(bookId: string, clientId: string, byName: string): SimpleResult {
+    const rows = this.sql<{ uploader_id: string; title: string }>`
+      SELECT uploader_id, title FROM books WHERE id = ${bookId}`;
+    const b = rows[0];
+    if (!b) return { ok: false, error: "not-found" };
+    const cid = this.safeClientId(clientId);
+    if (!cid || b.uploader_id !== cid) {
+      return { ok: false, error: "only the person who added this book can remove it" };
+    }
+    this.sql`DELETE FROM ratings WHERE book_id = ${bookId}`;
+    this.sql`DELETE FROM comments WHERE book_id = ${bookId}`;
+    this.sql`DELETE FROM books WHERE id = ${bookId}`;
+    this.broadcastLibrary("removed", cid, cleanName(byName), b.title);
+    return { ok: true };
+  }
+
+  rateBook(
+    bookId: string,
+    clientId: string,
+    byName: string,
+    stars: number,
+  ): { ok: boolean; error?: string; ratingAvg?: number; ratingCount?: number; myRating?: number } {
+    const cid = this.safeClientId(clientId);
+    if (!cid) return { ok: false, error: "invalid client id" };
+    const s = Math.round(Number(stars));
+    if (!Number.isFinite(s) || s < 1 || s > 5) return { ok: false, error: "pick 1 to 5 stars" };
+    const b = this.sql<{ title: string }>`SELECT title FROM books WHERE id = ${bookId}`[0];
+    if (!b) return { ok: false, error: "not-found" };
+    const by = cleanName(byName);
+    this.sql`
+      INSERT INTO ratings (book_id, rater_id, stars, rater_name, created_at)
+      VALUES (${bookId}, ${cid}, ${s}, ${by}, ${Date.now()})
+      ON CONFLICT(book_id, rater_id) DO UPDATE SET
+        stars = excluded.stars, rater_name = excluded.rater_name, created_at = excluded.created_at`;
+    const agg = this.sql<{ avg: number; n: number }>`
+      SELECT COALESCE(AVG(stars), 0) AS avg, COUNT(*) AS n FROM ratings WHERE book_id = ${bookId}`[0];
+    this.broadcastLibrary("rated", cid, by, b.title);
+    return {
+      ok: true,
+      ratingAvg: Number(agg?.avg) || 0,
+      ratingCount: Number(agg?.n) || 0,
+      myRating: s,
+    };
+  }
+
+  addComment(
+    bookId: string,
+    clientId: string,
+    byName: string,
+    look: number,
+    body: string,
+  ): { ok: boolean; error?: string; comment?: BookComment } {
+    const cid = this.safeClientId(clientId);
+    if (!cid) return { ok: false, error: "invalid client id" };
+    const text = cleanNote(body, MAX_NOTE);
+    if (!text) return { ok: false, error: "write a note first" };
+    const b = this.sql<{ title: string }>`SELECT title FROM books WHERE id = ${bookId}`[0];
+    if (!b) return { ok: false, error: "not-found" };
+    const by = cleanName(byName);
+    const authorLook = Math.abs(Number(look) | 0) % 8;
+    const id = crypto.randomUUID();
+    const now = Date.now();
+    this.sql`
+      INSERT INTO comments (id, book_id, author_id, author_name, author_look, body, created_at)
+      VALUES (${id}, ${bookId}, ${cid}, ${by}, ${authorLook}, ${text}, ${now})`;
+    this.broadcastLibrary("commented", cid, by, b.title);
+    return {
+      ok: true,
+      comment: { id, bookId, authorName: by, authorLook, body: text, createdAt: now, mine: true },
+    };
+  }
+
+  removeComment(bookId: string, commentId: string, clientId: string, byName: string): SimpleResult {
+    const rows = this.sql<{ author_id: string; book_id: string }>`
+      SELECT author_id, book_id FROM comments WHERE id = ${commentId}`;
+    const c = rows[0];
+    if (!c || c.book_id !== bookId) return { ok: false, error: "not-found" };
+    const cid = this.safeClientId(clientId);
+    if (!cid || c.author_id !== cid) return { ok: false, error: "you can only remove your own notes" };
+    this.sql`DELETE FROM comments WHERE id = ${commentId}`;
+    const b = this.sql<{ title: string }>`SELECT title FROM books WHERE id = ${bookId}`[0];
+    this.broadcastLibrary("uncommented", cid, cleanName(byName), b?.title ?? "a book");
+    return { ok: true };
+  }
+
+  /** the PDF itself may only be fetched while the room's shared timer is on a break */
+  allowRead(bookId: string): { ok: boolean; error?: string; title?: string } {
+    const b = this.sql<{ title: string }>`SELECT title FROM books WHERE id = ${bookId}`[0];
+    if (!b) return { ok: false, error: "not-found" };
+    if (this.timer.mode !== "break") return { ok: false, error: BREAK_ONLY_CODE };
+    return { ok: true, title: b.title };
+  }
+}
+
+/* ================================================================== */
+/* Worker HTTP API: /api/rooms/:room/books…                            */
+/* ================================================================== */
+
+interface RoomRpc {
+  listBooks(clientId: string): Promise<BookSummary[]>;
+  getBookDetail(bookId: string, clientId: string): Promise<BookDetail | null>;
+  bookCount(): Promise<number>;
+  addBook(meta: BookMeta): Promise<AddBookResult>;
+  removeBook(bookId: string, clientId: string, byName: string): Promise<SimpleResult>;
+  rateBook(
+    bookId: string,
+    clientId: string,
+    byName: string,
+    stars: number,
+  ): Promise<{ ok: boolean; error?: string; ratingAvg?: number; ratingCount?: number; myRating?: number }>;
+  addComment(
+    bookId: string,
+    clientId: string,
+    byName: string,
+    look: number,
+    body: string,
+  ): Promise<{ ok: boolean; error?: string; comment?: BookComment }>;
+  removeComment(bookId: string, commentId: string, clientId: string, byName: string): Promise<SimpleResult>;
+  allowRead(bookId: string): Promise<{ ok: boolean; error?: string; title?: string }>;
+}
+
+const JSON_HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
+
+function json(data: unknown, status = 200): Response {
+  return new Response(JSON.stringify(data), { status, headers: JSON_HEADERS });
+}
+
+function apiError(status: number, error: string, code?: string): Response {
+  return json(code ? { error, code } : { error }, status);
+}
+
+/** translate a DO `{ ok:false, error }` into an HTTP error */
+function fail(error: string | undefined): Response {
+  if (error === "not-found") return apiError(404, "that book isn't on the shelf anymore");
+  return apiError(400, error || "that didn't work");
+}
+
+async function readJson(request: Request): Promise<Record<string, unknown>> {
+  const len = Number(request.headers.get("content-length") ?? "0");
+  if (Number.isFinite(len) && len > 64 * 1024) return {};
+  try {
+    const v = (await request.json()) as unknown;
+    return v && typeof v === "object" ? (v as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
+
+async function handleApi(request: Request, env: Env, url: URL): Promise<Response> {
+  // /api/rooms/:room/books[/:bookId[/file | /rating | /comments[/:commentId]]]
+  const parts = url.pathname
+    .split("/")
+    .filter(Boolean)
+    .map((p) => {
+      try {
+        return decodeURIComponent(p);
+      } catch {
+        return "";
+      }
+    });
+  if (parts[0] !== "api" || parts[1] !== "rooms" || parts.length < 4 || parts[3] !== "books") {
+    return apiError(404, "not found");
+  }
+  const roomCode = parts[2];
+  if (!ROOM_CODE_RE.test(roomCode)) return apiError(400, "that doesn't look like a room code");
+  // getServerByName (not a bare idFromName stub) so onStart() has definitely run
+  // before our custom RPC methods touch the Durable Object's SQLite tables
+  const stub = (await getServerByName(env.Main, roomCode)) as unknown as RoomRpc;
+  const method = request.method.toUpperCase();
+  const bookId = parts[4];
+  const tail = parts[5];
+
+  try {
+    /* ---------------- shelf ---------------- */
+
+    if (parts.length === 4 && method === "GET") {
+      return json({ books: await stub.listBooks(url.searchParams.get("clientId") ?? "") });
+    }
+
+    if (parts.length === 4 && method === "POST") {
+      return await handleUpload(request, env, stub, roomCode);
+    }
+
+    if (!bookId || !BOOK_ID_RE.test(bookId)) return apiError(400, "invalid book id");
+
+    /* ---------------- one book ---------------- */
+
+    if (parts.length === 5 && method === "GET") {
+      const detail = await stub.getBookDetail(bookId, url.searchParams.get("clientId") ?? "");
+      return detail ? json(detail) : apiError(404, "that book isn't on the shelf anymore");
+    }
+
+    if (parts.length === 5 && method === "DELETE") {
+      const body = await readJson(request);
+      const clientId = String(body.clientId ?? "");
+      const res = await stub.removeBook(bookId, clientId, String(body.name ?? ""));
+      if (!res.ok) return fail(res.error);
+      await env.BOOKS.delete(bookKey(roomCode, bookId));
+      return json({ ok: true });
+    }
+
+    /* ---------------- the PDF (break time only) ---------------- */
+
+    if (parts.length === 6 && tail === "file" && method === "GET") {
+      const allow = await stub.allowRead(bookId);
+      if (!allow.ok) {
+        return allow.error === BREAK_ONLY_CODE
+          ? apiError(403, BREAK_ONLY_MESSAGE, BREAK_ONLY_CODE)
+          : fail(allow.error);
+      }
+      const bytes = await env.BOOKS.get(bookKey(roomCode, bookId), { type: "arrayBuffer" });
+      if (!bytes) return apiError(404, "this book's file is missing from the shelf");
+      return new Response(bytes, {
+        headers: {
+          "content-type": "application/pdf",
+          "content-length": String(bytes.byteLength),
+          "cache-control": "private, no-store",
+          "content-disposition": 'inline; filename="book.pdf"',
+          "x-content-type-options": "nosniff",
+        },
+      });
+    }
+
+    /* ---------------- ratings ---------------- */
+
+    if (parts.length === 6 && tail === "rating" && method === "POST") {
+      const body = await readJson(request);
+      const res = await stub.rateBook(bookId, String(body.clientId ?? ""), String(body.name ?? ""), Number(body.stars));
+      return res.ok ? json(res) : fail(res.error);
+    }
+
+    /* ---------------- notes ---------------- */
+
+    if (parts.length === 6 && tail === "comments" && method === "POST") {
+      const body = await readJson(request);
+      const res = await stub.addComment(
+        bookId,
+        String(body.clientId ?? ""),
+        String(body.name ?? ""),
+        Number(body.look ?? 0),
+        String(body.body ?? ""),
+      );
+      return res.ok ? json(res, 201) : fail(res.error);
+    }
+
+    if (parts.length === 7 && tail === "comments" && method === "DELETE") {
+      const commentId = parts[6];
+      if (!BOOK_ID_RE.test(commentId)) return apiError(400, "invalid note id");
+      const body = await readJson(request);
+      const res = await stub.removeComment(bookId, commentId, String(body.clientId ?? ""), String(body.name ?? ""));
+      return res.ok ? json({ ok: true }) : fail(res.error);
+    }
+
+    return apiError(404, "not found");
+  } catch (e) {
+    console.error("bookshelf api failed", e);
+    return apiError(500, "the bookshelf stumbled — try again");
+  }
+}
+
+async function handleUpload(request: Request, env: Env, stub: RoomRpc, roomCode: string): Promise<Response> {
+  const mb = Math.round(MAX_BOOK_BYTES / (1024 * 1024));
+  const len = Number(request.headers.get("content-length") ?? "0");
+  if (Number.isFinite(len) && len > MAX_BOOK_BYTES + 512 * 1024) {
+    return apiError(413, `that PDF is too big — ${mb} MB max`);
+  }
+  if ((await stub.bookCount()) >= MAX_BOOKS_PER_ROOM) {
+    return apiError(409, `the shelf is full (${MAX_BOOKS_PER_ROOM} books max) — remove one to make room`);
+  }
+
+  let form: FormData;
+  try {
+    form = await request.formData();
+  } catch {
+    return apiError(400, "couldn't read the upload — try again");
+  }
+  const file = form.get("file");
+  if (!(file instanceof File)) return apiError(400, "choose a PDF file first");
+  if (file.size === 0) return apiError(400, "that file is empty");
+  if (file.size > MAX_BOOK_BYTES) return apiError(413, `that PDF is too big — ${mb} MB max`);
+
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  // trust the bytes, not the extension or mime type: every PDF starts with "%PDF-"
+  const isPdf =
+    bytes.length >= 5 &&
+    bytes[0] === 0x25 && // %
+    bytes[1] === 0x50 && // P
+    bytes[2] === 0x44 && // D
+    bytes[3] === 0x46 && // F
+    bytes[4] === 0x2d; // -
+  if (!isPdf) return apiError(415, "only PDF files can go on the shelf");
+
+  const clientId = String(form.get("clientId") ?? "");
+  if (!CLIENT_ID_RE.test(clientId)) return apiError(400, "invalid client id");
+  const name = cleanName(form.get("name"));
+  const [clientTitle, clientAuthor] = [
+    String(form.get("title") ?? ""),
+    String(form.get("author") ?? ""),
+  ];
+  const title = cleanText(clientTitle || stripPdfExt(file.name), MAX_TITLE) || "untitled";
+  const author = cleanText(clientAuthor, MAX_AUTHOR);
+
+  const id = crypto.randomUUID();
+  const key = bookKey(roomCode, id);
+  await env.BOOKS.put(key, bytes, { metadata: { room: roomCode, id } });
+  const res = await stub.addBook({ id, title, author, uploaderId: clientId, uploaderName: name, size: file.size });
+  if (!res.ok) {
+    await env.BOOKS.delete(key);
+    return apiError(409, res.error);
+  }
+  return json(res, 201);
+}
+
+export default {
+  async fetch(request: Request, env: Env): Promise<Response> {
+    const url = new URL(request.url);
+    if (url.pathname === "/api" || url.pathname.startsWith("/api/")) {
+      return handleApi(request, env, url);
+    }
+    // routes /parties/main/<room> to the StudyRoom Durable Object named <room>
+    const handled = await routePartykitRequest(request, env);
+    return handled ?? new Response("Not found", { status: 404 });
+  },
+} satisfies ExportedHandler<Env>;
+
+/* ================================================================== */
+/* helpers                                                             */
+/* ================================================================== */
+
+function clamp(v: number, lo: number, hi: number) {
+  return Math.max(lo, Math.min(hi, v));
+}
+
+function cleanName(raw: unknown) {
+  const s = String(raw ?? "")
+    .replace(/[\u0000-\u001f]/g, "")
+    .trim()
+    .slice(0, 18);
+  return s || "someone";
+}
+
+/** single-line text: strip control chars, collapse whitespace */
+function cleanText(raw: unknown, max: number) {
+  return String(raw ?? "")
+    .replace(/[\u0000-\u001f\u007f]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, max)
+    .trim();
+}
+
+/** multi-line note text: keep newlines, drop other controls */
+function cleanNote(raw: unknown, max: number) {
+  return String(raw ?? "")
+    .replace(/\r\n?/g, "\n")
+    .replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim()
+    .slice(0, max)
+    .trim();
+}
+
+function stripPdfExt(filename: string) {
+  const base = String(filename ?? "").replace(/^.*[\\/]/, "");
+  return base.replace(/\.pdf$/i, "").replace(/_+/g, " ");
+}

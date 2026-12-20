@@ -1,0 +1,56 @@
+import type { LibraryEvent } from "./books";
+import type { Dir } from "./layout";
+
+export interface PlayerState {
+  id: string;
+  name: string;
+  look: number;
+  x: number;
+  y: number;
+  dir: Dir;
+  moving: boolean;
+  seat: number | null;
+  emote: string | null;
+  emoteAt: number;
+  /** title of the book this player is reading right now, or null */
+  reading: string | null;
+}
+
+export type TimerMode = "focus" | "break";
+
+export interface TimerState {
+  /** true while the clock is counting down */
+  running: boolean;
+  /** true when a session was frozen because everyone left the table */
+  paused: boolean;
+  mode: TimerMode;
+  /** epoch ms when the current phase ends, 0 unless running */
+  endsAt: number;
+  /** ms left in the current phase; authoritative while paused or idle */
+  remaining: number;
+  /** length of the current phase in ms */
+  duration: number;
+  startedBy: string | null;
+}
+
+export interface Snapshot {
+  t: "snapshot";
+  /** server clock, used to align the shared timer */
+  now: number;
+  you: string;
+  room: string;
+  players: PlayerState[];
+  seats: (string | null)[];
+  timer: TimerState;
+}
+
+export type ClientMsg =
+  | { t: "hello"; name: string; look: number }
+  | { t: "move"; x: number; y: number; dir: Dir; moving: boolean }
+  | { t: "sit"; seat: number }
+  | { t: "stand" }
+  | { t: "emote"; emote: string }
+  | { t: "reading"; title: string | null }
+  | { t: "timer"; action: "start" | "skip" | "reset" };
+
+export type ServerMsg = Snapshot | LibraryEvent;

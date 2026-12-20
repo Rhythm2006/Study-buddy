@@ -1,0 +1,22 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "cozy-study",
+  "main": "party/server.ts",
+  "compatibility_date": "2026-12-01",
+
+  // the built client (Vite -> dist/) is served by the same Worker
+  "assets": {
+    "directory": "./dist",
+    "run_worker_first": ["/parties/*", "/api/*"]
+  },
+
+  // one Durable Object per room; bound as "Main" so the route is /parties/main/<room>
+  // the room's SQLite storage keeps the timer and the bookshelf (books, ratings, notes)
+  "durable_objects": {
+    "bindings": [{ "name": "Main", "class_name": "StudyRoom" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["StudyRoom"] }],
+
+  // PDF bytes for the room bookshelf (KV: 25 MB per value, free plan friendly)
+  "kv_namespaces": [{ "binding": "BOOKS", "id": "49e58874df59406393e0f08ae307d1ec" }]
+}

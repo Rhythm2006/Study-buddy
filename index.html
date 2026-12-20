@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#14101a" />
+    <title>cozy study</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%95%AF%3C/text%3E%3C/svg%3E" />
+    <link rel="stylesheet" href="/src/styles.css" />
+  </head>
+  <body>
+    <div id="app">
+      <div id="stage">
+        <div id="game"></div>
+      </div>
+
+      <div id="nameplates"></div>
+
+      <div id="hud">
+        <div class="top">
+          <button id="room-chip" class="chip" title="copy invite link">
+            <i id="net-dot" class="dot"></i>
+            <span class="chip-label">room</span>
+            <b id="room-code">····</b>
+            <span class="chip-action" id="room-action">copy invite</span>
+          </button>
+
+          <div id="timer" class="panel">
+            <div id="timer-mode" class="mode">ready to focus</div>
+            <div id="timer-time" class="clock">25:00</div>
+            <div id="timer-sub" class="sub">25 min focus · 5 min break</div>
+          </div>
+
+          <div class="top-right">
+            <button id="persona-btn" class="btn ghost" title="change your persona">persona</button>
+            <button id="sound-btn" class="btn ghost" title="toggle sound">sound on</button>
+            <button id="name-btn" class="btn ghost" title="change your name">you</button>
+          </div>
+        </div>
+
+        <div class="bottom">
+          <div id="hint" class="hint">WASD to walk · E to sit · bookshelf top-right · Space to focus</div>
+          <div class="controls">
+            <div id="emotes" class="emotes">
+              <button class="btn ghost emote" data-emote="👋" title="wave">👋</button>
+              <button class="btn ghost emote" data-emote="☕" title="tea">☕</button>
+              <button class="btn ghost emote" data-emote="💛" title="love">💛</button>
+              <button class="btn ghost emote" data-emote="✨" title="sparkle">✨</button>
+            </div>
+            <div id="timer-actions" class="actions">
+              <button id="start-btn" class="btn primary">start focus</button>
+              <button id="skip-btn" class="btn ghost">skip</button>
+              <button id="stop-btn" class="btn ghost">reset</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div id="modal" class="modal">
+        <form id="name-form" class="card" autocomplete="off">
+          <div class="card-eyebrow">a quiet room for focusing</div>
+          <h1>cozy study</h1>
+          <p>pick a name, pull up a chair, and get some work done with someone around.</p>
+          <div class="row">
+            <input id="name-input" maxlength="18" placeholder="your name" aria-label="your name" />
+            <button type="submit" class="btn primary">enter the room</button>
+          </div>
+          <div class="keys">WASD / arrows to walk · E to sit · Space to start a focus session</div>
+        </form>
+      </div>
+
+      <div id="persona-modal" class="modal hidden">
+        <div class="card persona-card">
+          <div class="card-eyebrow">make it yours</div>
+          <h1>choose your persona</h1>
+          <p>switch any time — everyone in the room sees the new you right away.</p>
+          <div id="persona-grid" class="persona-grid"></div>
+          <div class="persona-foot">
+            <span>your look is saved on this device</span>
+            <button id="persona-done" class="btn primary" type="button">done</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="shelf-modal" class="modal hidden">
+        <div class="card shelf-card">
+          <div class="shelf-head">
+            <div>
+              <div class="card-eyebrow">the bookshelf</div>
+              <h1>room library</h1>
+            </div>
+            <button id="shelf-close" class="btn ghost" type="button">close</button>
+          </div>
+          <div id="shelf-note" class="shelf-note"></div>
+          <div id="shelf-error" class="form-error hidden" role="alert"></div>
+
+          <div id="shelf-list-view">
+            <div id="shelf-list" class="shelf-list"></div>
+            <div id="shelf-empty" class="shelf-empty hidden">
+              the shelf is empty — add the first PDF for this room.
+            </div>
+
+            <form id="book-add" class="book-add" autocomplete="off">
+              <div class="book-add-row">
+                <input id="book-file" type="file" accept="application/pdf,.pdf" hidden />
+                <button id="book-file-btn" class="btn ghost" type="button">choose PDF</button>
+                <span id="book-file-name" class="book-file-name">no file chosen · up to 20 MB</span>
+              </div>
+              <div class="book-add-row">
+                <input id="book-title" maxlength="80" placeholder="title (optional)" aria-label="book title" />
+                <input id="book-author" maxlength="60" placeholder="author (optional)" aria-label="book author" />
+                <button id="book-upload-btn" class="btn primary" type="submit">add to shelf</button>
+              </div>
+              <progress id="book-progress" class="book-progress hidden" max="100" value="0"></progress>
+              <div id="book-error" class="form-error hidden" role="alert"></div>
+            </form>
+          </div>
+
+          <div id="shelf-detail-view" class="hidden">
+            <button id="shelf-back" class="btn ghost shelf-back" type="button">← back to the shelf</button>
+            <div id="shelf-detail-body" class="shelf-detail"></div>
+          </div>
+        </div>
+      </div>
+
+      <div id="reader-modal" class="reader hidden" role="dialog" aria-modal="true" aria-labelledby="reader-title">
+        <div class="reader-bar">
+          <div class="reader-heading">
+            <b id="reader-title"></b>
+            <span id="reader-author"></span>
+          </div>
+          <div class="reader-controls">
+            <button id="reader-prev" class="btn ghost" type="button" title="previous page (←)">◀</button>
+            <span id="reader-pages" class="reader-pages">– / –</span>
+            <button id="reader-next" class="btn ghost" type="button" title="next page (→)">▶</button>
+            <button id="reader-zoom-out" class="btn ghost" type="button" title="zoom out (−)">−</button>
+            <button id="reader-zoom-in" class="btn ghost" type="button" title="zoom in (+)">+</button>
+            <button id="reader-close" class="btn primary" type="button" title="close the book (Esc)">close book</button>
+          </div>
+        </div>
+        <div id="reader-banner" class="reader-banner hidden">
+          break's over — finish this page, then close the book
+        </div>
+        <div id="reader-view" class="reader-view">
+          <div id="reader-status" class="reader-status">opening book…</div>
+          <canvas id="reader-canvas" class="hidden"></canvas>
+        </div>
+      </div>
+
+      <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
