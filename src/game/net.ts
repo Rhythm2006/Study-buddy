@@ -42,7 +42,8 @@ export class Net {
       this.setStatus("online");
       this.send({ t: "hello", ...this.hello, ...this.extras });
     });
-    socket.addEventListener("close", () => {
+    socket.addEventListener("close", (event) => {
+      if (event.code === 4003) {socket.close(); location.replace("/");return;}
       this.setStatus("connecting");
       this.armOfflineTimer();
     });

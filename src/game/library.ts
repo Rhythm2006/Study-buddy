@@ -20,6 +20,7 @@ export class ApiError extends Error {
 }
 
 export function getClientId(): string {
+  if (document.body.dataset.user) return document.body.dataset.user;
   let id = localStorage.getItem(CLIENT_KEY) ?? "";
   if (!CLIENT_ID_RE.test(id)) {
     id = crypto.randomUUID();

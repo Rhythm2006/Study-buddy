@@ -43,7 +43,7 @@ export async function openPdf(
     cached = { url, size, chunks: new Map() };
   }
   const { chunks } = cached;
-  const cacheKey = `${url}:${size}`;
+  const cacheKey = `${document.body.dataset.user}:${url}:${size}`;
 
   async function getBytes(begin: number, end: number) {
     const saved = chunks.get(begin) ?? await cachedRange(cacheKey, begin, end - begin);

@@ -26,8 +26,28 @@ local room server so the client always talks to its own origin. Open a room,
 copy the invite link, and open it in a second browser tab (or send it to a
 friend) to see each other.
 
-If the room server isn't running, the app falls back to a solo timer and keeps
-trying to reconnect.
+Sign-in and room entry require the Worker. After joining, the app can continue
+the timer locally during a temporary disconnect.
+
+### Accounts and rooms
+
+Choose a username and password. Sessions last 30 days. There is no email or
+password recovery. The directory saves avatars, pet selections and seated focus
+time. Rooms default to private. Owners can copy or replace the invite link
+and block or restore members from Manage. A replacement link leaves existing
+members in place. Blocking also rotates the link. Anyone signed in can join
+a public room unless the owner has blocked them. Accounts can own ten rooms.
+
+After seven continuous days with no connected players, the directory checks
+occupancy, prevents new joins and removes the room, membership records and
+stored PDFs in batches. Local downloads remain on users' devices. A single
+connected person keeps the room active. The directory imports pre-login rooms
+as unlisted when first opened via their original codes. Their retention period
+starts at import. Prior browser IDs are not accepted as proof of ownership.
+
+Run `node --test tests/lobby.integration.mjs` against a disposable local
+Wrangler instance on localhost:8787 (override with LOBBY_PORT). This creates
+two accounts and rooms and exercises membership, upload and removal.
 
 ### Run the production build locally
 
@@ -62,16 +82,15 @@ the rooms, so neither proxy is involved.
   down — or pressing Space / "resume" — continues from that same second. If
   someone else is still seated, the timer keeps running when you leave.
 - **Personas** are 8 color palettes (`clay`, `moss`, `lilac`, `honey`, `sea`,
-  `rose`, `oat`, `jade`). Pick one from the `persona` button; it's stored on
-  your device and broadcast to the room.
-- The room code lives in the URL (`?room=ABCD`), so inviting someone is just
-  sharing the link.
+  `rose`, `oat`, `jade`). The persona button saves your choice to your account.
+- For private rooms, use Copy invite. The room URL alone excludes the secret.
 
 ## How it's built
 
 ```
 src/
-  main.ts                    Phaser boot + integer canvas scaling
+  main.ts                    Sign-in, lobby and membership
+  room.ts                    Phaser boot + integer canvas scaling
   styles.css                 HUD, panel, modal, nameplate styling
   game/
     scenes/RoomScene.ts      world, input, movement, timer, rendering, sync
@@ -136,12 +155,9 @@ https://cozy-study.cozy-study.workers.dev
 (`<worker-name>.<your-workers-dev-subdomain>.workers.dev`, both configurable in
 `wrangler.jsonc` / the Cloudflare dashboard.) `npm run tail` streams live logs.
 
-The Durable Object class migration is declared in `wrangler.jsonc`
-(`new_sqlite_classes: ["StudyRoom"]`); no extra setup is needed on redeploys.
-
-To host the client separately (Netlify, Vercel, Cloudflare Pages…) while the
-rooms stay on Workers, build with `VITE_PARTY_HOST=cozy-study.cozy-study.workers.dev`
-so the client connects to that room host instead of its own origin.
+The v2 migration in `wrangler.jsonc` adds the SQLite Directory alongside
+StudyRoom. Keep the site, WebSocket and API on one origin for session cookies.
+Use HTTPS in production.
 
 ## PDF delivery
 

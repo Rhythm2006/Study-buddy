@@ -13,9 +13,9 @@
   // one Durable Object per room; bound as "Main" so the route is /parties/main/<room>
   // the room's SQLite storage keeps the timer and the bookshelf (books, ratings, notes)
   "durable_objects": {
-    "bindings": [{ "name": "Main", "class_name": "StudyRoom" }]
+    "bindings": [{"name":"Lobby","class_name":"Directory"}, { "name": "Main", "class_name": "StudyRoom" }]
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["StudyRoom"] }],
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["StudyRoom"] }, {"tag":"v2","new_sqlite_classes":["Directory"]}],
 
   // PDF parts and legacy uploads.
   "kv_namespaces": [{ "binding": "BOOKS", "id": "49e58874df59406393e0f08ae307d1ec" }]

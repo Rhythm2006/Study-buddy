@@ -403,7 +403,7 @@ export class RoomScene extends Phaser.Scene {
     this.net.onLibrary = (ev) => this.shelf.onLibraryEvent(ev);
     this.net.connect(this.room, this.playerName || "someone", this.look, this.pet);
 
-    this.hud.showModal(this.playerName);
+    this.hud.hideModal();
 
     this.hud.setTimer(this.timer, this.offset, 0);
   }

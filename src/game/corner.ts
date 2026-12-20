@@ -21,7 +21,7 @@ export class Corner {
   constructor(scene: Phaser.Scene, room: string, net: Net, audio: Ambience, toast: (s: string) => void) {
     this.net = net;
     this.toast = toast;
-    this.key = "cozy:album:" + room;
+    this.key = "cozy:album:" + document.body.dataset.user + ":" + room;
     this.seat = Number(localStorage.getItem(this.key + ":seat") ?? -1);
     this.memories = JSON.parse(localStorage.getItem(this.key) || "[]");
     this.panel.id = "corner";

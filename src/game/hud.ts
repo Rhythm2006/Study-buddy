@@ -87,7 +87,7 @@ export class Hud {
 
     el<HTMLButtonElement>("room-chip").addEventListener("click", async () => {
       try {
-        await navigator.clipboard.writeText(location.href);
+        await navigator.clipboard.writeText(document.body.dataset.invite || location.href);
         this.roomAction.textContent = "copied!";
       } catch {
         this.roomAction.textContent = "copy failed";
@@ -104,7 +104,7 @@ export class Hud {
       this.onSoundToggled?.(!muted);
     });
 
-    this.nameBtn.addEventListener("click", () => this.showModal(this.input.value));
+    this.nameBtn.addEventListener("click", () => location.assign("/"));
 
     this.buildPersonaGrid();
     const pets = el<HTMLDivElement>("pet-grid");
@@ -174,7 +174,7 @@ export class Hud {
   }
 
   setSelfName(name: string) {
-    this.nameBtn.textContent = name.length > 10 ? name.slice(0, 9) + "…" : name;
+    this.nameBtn.textContent = "← Lobby · " + name.slice(0, 10);
   }
 
   setHint(text: string) {
