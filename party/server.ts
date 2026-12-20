@@ -1,3 +1,4 @@
+import { invite, type Jam } from "../shared/jam";
 import { Directory, SESSION } from "./directory";
 export { Directory };
 import { Activities } from "./games";
@@ -170,6 +171,16 @@ export class StudyRoom extends Server<Env> {
   private moved = new Set<string>();
   private lastFull = 0;
   private needsSnapshot = false;
+  private goals = new Map<string,{text:string;done:boolean}>();
+  private jam: Jam|null = null;
+  private atPond(id:string){
+    return this.outside.has(id) && (this.players.get(id)?.seat ?? -1)>=SEATS.length;
+  }
+  private syncJam(){
+    if(this.jam && !this.atPond(this.jam.host)) this.jam=null;
+    const data=JSON.stringify({t:"jam",jam:this.jam});
+    for(const c of this.getConnections())if(this.atPond(c.id))c.send(data);
+  }
   private lastChat = new Map<string,number>();
   private games = new Activities();
   private outside = new Set<string>();
@@ -277,6 +288,22 @@ export class StudyRoom extends Server<Env> {
     const seats = outside ? this.gardenSeats : this.seats;
     const layout = outside ? GROVE_SEATS : SEATS;
     switch (msg.t) {
+      case "goal": {
+        if(typeof msg.text!=="string" || typeof msg.done!=="boolean")return;
+        const text=cleanText(msg.text,100);
+        if(text)this.goals.set(p.id,{text,done:msg.done});
+        else this.goals.delete(p.id);
+        this.needsSnapshot=true;
+        return;
+      }
+      case "jam": {
+        if(!this.atPond(p.id) || (this.jam && this.jam.host!==p.id))return;
+        const url=invite(msg.url);
+        if(!url && msg.url!=="")return;
+        this.jam=url?{host:p.id,url}:null;
+        this.syncJam();
+        return;
+      }
       case "chat": {
         if(typeof msg.text!=="string"||now-(this.lastChat.get(p.id)??0)<1000)return;
         const text=cleanText(msg.text,120);
@@ -410,6 +437,7 @@ export class StudyRoom extends Server<Env> {
         break;
       }
     }
+    if(msg.t==="sit" || msg.t==="stand" || msg.t==="gate")this.syncJam();
     this.broadcast();
   }
 
@@ -421,6 +449,8 @@ export class StudyRoom extends Server<Env> {
     this.lastChat.delete(conn.id);
     this.lastGift.delete(conn.id);
     this.players.delete(conn.id);
+    this.goals.delete(conn.id);
+    if(this.jam?.host===conn.id)this.syncJam();
     this.compact.delete(conn.id);
     this.accounts.delete(conn.id);
     this.report();
@@ -531,6 +561,7 @@ export class StudyRoom extends Server<Env> {
       now: Date.now(),
       you,
       room: this.name,
+      goals:Object.fromEntries(this.goals),
       roster: Object.fromEntries([...this.players.values()].map(p => [p.id,p.name])),
       seatedCount: this.seats.filter(Boolean).length + this.gardenSeats.filter(Boolean).length,
       players: [...this.players.values()].filter(p => this.outside.has(p.id) === outside),
