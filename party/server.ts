@@ -1,3 +1,4 @@
+import { servePdf, storePdf, deletePdf } from "./pdf";
 import { getServerByName, routePartykitRequest, Server } from "partyserver";
 import type { Connection } from "partyserver";
 import { SEATS, WALK_BOUNDS, type Dir } from "../shared/layout";
@@ -38,7 +39,6 @@ const DIRS: Dir[] = ["down", "left", "right", "up"];
 
 interface Env {
   Main: DurableObjectNamespace;
-  /** KV namespace holding the PDF bytes (free plan friendly; 25 MB per value) */
   BOOKS: KVNamespace;
 }
 
@@ -75,6 +75,7 @@ interface BookMeta {
 }
 
 type AddBookResult = { ok: true; book: BookSummary } | { ok: false; error: string };
+type RemoveResult = { ok: true; size: number } | { ok: false; error: string };
 type SimpleResult = { ok: boolean; error?: string };
 
 /**
@@ -442,9 +443,9 @@ export class StudyRoom extends Server<Env> {
     };
   }
 
-  removeBook(bookId: string, clientId: string, byName: string): SimpleResult {
-    const rows = this.sql<{ uploader_id: string; title: string }>`
-      SELECT uploader_id, title FROM books WHERE id = ${bookId}`;
+  removeBook(bookId: string, clientId: string, byName: string): RemoveResult {
+    const rows = this.sql<{ uploader_id: string; title: string; size: number }>`
+      SELECT uploader_id, title, size FROM books WHERE id = ${bookId}`;
     const b = rows[0];
     if (!b) return { ok: false, error: "not-found" };
     const cid = this.safeClientId(clientId);
@@ -455,7 +456,7 @@ export class StudyRoom extends Server<Env> {
     this.sql`DELETE FROM comments WHERE book_id = ${bookId}`;
     this.sql`DELETE FROM books WHERE id = ${bookId}`;
     this.broadcastLibrary("removed", cid, cleanName(byName), b.title);
-    return { ok: true };
+    return { ok: true, size: b.size };
   }
 
   rateBook(
@@ -528,11 +529,11 @@ export class StudyRoom extends Server<Env> {
   }
 
   /** the PDF itself may only be fetched while the room's shared timer is on a break */
-  allowRead(bookId: string): { ok: boolean; error?: string; title?: string } {
-    const b = this.sql<{ title: string }>`SELECT title FROM books WHERE id = ${bookId}`[0];
+  allowRead(bookId: string): { ok: boolean; error?: string; size?: number } {
+    const b = this.sql<{ size: number }>`SELECT size FROM books WHERE id = ${bookId}`[0];
     if (!b) return { ok: false, error: "not-found" };
     if (this.timer.mode !== "break") return { ok: false, error: BREAK_ONLY_CODE };
-    return { ok: true, title: b.title };
+    return { ok: true, size: b.size };
   }
 }
 
@@ -545,7 +546,7 @@ interface RoomRpc {
   getBookDetail(bookId: string, clientId: string): Promise<BookDetail | null>;
   bookCount(): Promise<number>;
   addBook(meta: BookMeta): Promise<AddBookResult>;
-  removeBook(bookId: string, clientId: string, byName: string): Promise<SimpleResult>;
+  removeBook(bookId: string, clientId: string, byName: string): Promise<RemoveResult>;
   rateBook(
     bookId: string,
     clientId: string,
@@ -560,7 +561,7 @@ interface RoomRpc {
     body: string,
   ): Promise<{ ok: boolean; error?: string; comment?: BookComment }>;
   removeComment(bookId: string, commentId: string, clientId: string, byName: string): Promise<SimpleResult>;
-  allowRead(bookId: string): Promise<{ ok: boolean; error?: string; title?: string }>;
+  allowRead(bookId: string): Promise<{ ok: boolean; error?: string; size?: number }>;
 }
 
 const JSON_HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
@@ -639,30 +640,22 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
       const clientId = String(body.clientId ?? "");
       const res = await stub.removeBook(bookId, clientId, String(body.name ?? ""));
       if (!res.ok) return fail(res.error);
-      await env.BOOKS.delete(bookKey(roomCode, bookId));
+      const key = bookKey(roomCode, bookId);
+      await deletePdf(env.BOOKS, key, res.size);
       return json({ ok: true });
     }
 
     /* ---------------- the PDF (break time only) ---------------- */
 
-    if (parts.length === 6 && tail === "file" && method === "GET") {
+    if (parts.length === 6 && tail === "file" && (method === "GET" || method === "HEAD")) {
       const allow = await stub.allowRead(bookId);
       if (!allow.ok) {
         return allow.error === BREAK_ONLY_CODE
           ? apiError(403, BREAK_ONLY_MESSAGE, BREAK_ONLY_CODE)
           : fail(allow.error);
       }
-      const bytes = await env.BOOKS.get(bookKey(roomCode, bookId), { type: "arrayBuffer" });
-      if (!bytes) return apiError(404, "this book's file is missing from the shelf");
-      return new Response(bytes, {
-        headers: {
-          "content-type": "application/pdf",
-          "content-length": String(bytes.byteLength),
-          "cache-control": "private, no-store",
-          "content-disposition": 'inline; filename="book.pdf"',
-          "x-content-type-options": "nosniff",
-        },
-      });
+      if (!allow.size) return apiError(404, "missing book size");
+      return await servePdf(request, env.BOOKS, bookKey(roomCode, bookId), allow.size);
     }
 
     /* ---------------- ratings ---------------- */
@@ -744,12 +737,12 @@ async function handleUpload(request: Request, env: Env, stub: RoomRpc, roomCode:
   const title = cleanText(clientTitle || stripPdfExt(file.name), MAX_TITLE) || "untitled";
   const author = cleanText(clientAuthor, MAX_AUTHOR);
 
-  const id = crypto.randomUUID();
+  const id = `v1-${crypto.randomUUID()}`;
   const key = bookKey(roomCode, id);
-  await env.BOOKS.put(key, bytes, { metadata: { room: roomCode, id } });
+  await storePdf(env.BOOKS, key, bytes);
   const res = await stub.addBook({ id, title, author, uploaderId: clientId, uploaderName: name, size: file.size });
   if (!res.ok) {
-    await env.BOOKS.delete(key);
+    await deletePdf(env.BOOKS, key, bytes.length);
     return apiError(409, res.error);
   }
   return json(res, 201);

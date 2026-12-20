@@ -17,6 +17,6 @@
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["StudyRoom"] }],
 
-  // PDF bytes for the room bookshelf (KV: 25 MB per value, free plan friendly)
+  // PDF parts and legacy uploads.
   "kv_namespaces": [{ "binding": "BOOKS", "id": "49e58874df59406393e0f08ae307d1ec" }]
 }

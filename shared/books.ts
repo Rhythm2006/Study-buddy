@@ -63,7 +63,7 @@ export interface LibraryEvent {
   title: string;
 }
 
-/** where the PDF bytes live in the BOOKS KV namespace */
+/** base key for PDF bytes in KV */
 export function bookKey(room: string, bookId: string): string {
   return `rooms/${room}/${bookId}.pdf`;
 }

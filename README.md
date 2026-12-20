@@ -118,7 +118,8 @@ shared/
 
 ## Deploying
 
-Deployed on **your own Cloudflare account** (free plan is enough):
+Keep the existing BOOKS Workers KV binding in wrangler.jsonc. Local development
+uses Wrangler's simulated storage. No additional storage service is required.
 
 ```bash
 npx wrangler login   # once
@@ -141,3 +142,20 @@ The Durable Object class migration is declared in `wrangler.jsonc`
 To host the client separately (Netlify, Vercel, Cloudflare Pages…) while the
 rooms stay on Workers, build with `VITE_PARTY_HOST=cozy-study.cozy-study.workers.dev`
 so the client connects to that room host instead of its own origin.
+
+## PDF delivery
+
+The Worker checks the room timer and catalogue on every PDF GET and HEAD.
+New book IDs start with `v1-`. The Worker stores one KV value per MiB,
+up to 20 writes per upload. Deletion uses the same number of deletes.
+Monitor KV quotas. New writes can take time to propagate between regions.
+Older UUIDs still use one KV value, so the Worker reads the entire legacy
+object internally even when the browser requests a small range.
+
+The browser requests 256 KiB sections on demand. IndexedDB retains the last
+book's fetched sections across restarts. The reader checks the room and timer
+with HEAD before opening cached content. If storage is unavailable it falls
+back to tab memory. Clearing site data removes the local copy. The break
+check controls access through the app and cannot revoke downloaded bytes.
+
+Run `node --test tests/pdf.test.mjs` with Node 24 to check range handling.
