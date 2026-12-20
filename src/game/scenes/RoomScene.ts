@@ -79,7 +79,6 @@ export class RoomScene extends Phaser.Scene {
   private life!: Life;
   private net = new Net();
   private rituals=new Rituals(this.net);
-  private candles: Phaser.GameObjects.Container[]=[];
   private pins: Phaser.GameObjects.Rectangle[]=[];
   private pondSeat(){
     return this.outside && this.me.seat!==null && this.me.seat>=SEATS.length;
@@ -183,12 +182,6 @@ export class RoomScene extends Phaser.Scene {
       ease: "Sine.easeInOut",
     });
 
-    [[131,112],[161,109],[191,112],[131,132],[161,132],[191,132],[128,122],[190,122]].forEach(([x,y],i)=>{
-      const glow=this.add.image(0,-6,"glow-soft").setBlendMode(Phaser.BlendModes.ADD).setScale(.31);
-      const wax=this.add.image(0,0,"candle").setOrigin(.5,1);
-      this.candles.push(this.add.container(x,y,[wax,glow]).setDepth(144).setVisible(false));
-      this.tweens.add({targets:glow,alpha:{from:.33,to:.71},duration:490+i*31,yoyo:true,repeat:-1});
-    });
     // chair backs: top row sits behind the table, bottom row in front of sitters
     SEATS.forEach((seat, i) => {
       if (i < 3) {
@@ -594,8 +587,6 @@ export class RoomScene extends Phaser.Scene {
     this.rituals.sync(s);
     const notes=Object.values(s.goals??{});
     this.pins.forEach((pin,i)=>pin.setFillStyle(notes[i]?.done?0x9bdca8:notes[i]?i%2?0xffc5cb:0xffdf92:0x81472e));
-    const focusing=!outside && s.timer.running && s.timer.mode==="focus";
-    this.candles.forEach((c,i)=>c.setVisible(focusing && !!s.seats[i]));
     if(!outside || s.seats.indexOf(s.you)<SEATS.length){
       this.rituals.jam=null;
       if(this.rituals.dialog.dataset.page==="music")this.rituals.dialog.close();
