@@ -33,7 +33,7 @@ export class Corner {
  <label>Favourite mug<select id="mug"><option>Honey</option><option>Mint</option><option>Berry</option><option>Bluebell</option></select></label>
  <label>Favourite chair<select id="chair"><option value="-1">No preference</option>${SEATS.map((_, i) => `<option value="${i}">${["North left", "North middle", "North right", "South left", "South middle", "South right", "West", "East"][i]}</option>`).join("")}</select></label>
  <small>Your chair glows when free. Walk over and press E.</small>
- <h3>Room theme · shared</h3><div id="themes"></div>
+ <h3>Indoor décor · shared / Sakura · personal</h3><div id="themes"></div>
  <small>Choose sakura to study under the cherry tree. Amber, rose and pine bring everyone indoors.</small>
  </section>
  <section hidden><label>Send to<select id="who"></select></label>

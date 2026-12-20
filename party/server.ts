@@ -1,3 +1,4 @@
+import { Games } from "./games";
 import { newHome, themes, gifts, type Delivery, type Home } from "../shared/home";
 import { petChoice } from "../shared/pets";
 import { servePdf, storePdf, deletePdf } from "./pdf";
@@ -133,6 +134,7 @@ export class StudyRoom extends Server<Env> {
       );
     `);
 
+    if (this.home.theme === "sakura") this.home.theme = "amber";
     const saved = await this.ctx.storage.get<TimerState>("timer");
     if (!saved) return;
     const now = Date.now();
@@ -161,8 +163,25 @@ export class StudyRoom extends Server<Env> {
   /* room presence (websocket)                                        */
   /* ================================================================ */
 
-  private get layout() {
-    return this.home.theme === "sakura" ? GROVE_SEATS : SEATS;
+  private games = new Games();
+  private outside = new Set<string>();
+  private gardenSeats: (string | null)[] = GROVE_SEATS.map(() => null);
+
+  private sendGames() {
+    const data = JSON.stringify(this.games.view(Date.now()));
+    for (const c of this.getConnections()) c.send(data);
+  }
+
+  private travel(p: PlayerState, outside: boolean) {
+    if (this.outside.has(p.id) === outside) return;
+    if (p.seat !== null) {
+      (outside ? this.seats : this.gardenSeats)[p.seat] = null;
+      p.seat = null;
+      this.pauseIfEmpty();
+    }
+    if (outside) this.outside.add(p.id);
+    else this.outside.delete(p.id);
+    Object.assign(p, { x: outside ? 278 : 187, y: outside ? 174 : 77, moving: false, dir: "down" });
   }
 
   onConnect(conn: Connection) {
@@ -172,7 +191,7 @@ export class StudyRoom extends Server<Env> {
       look: Math.floor(Math.random() * 8),
       pet: "none", petName: "", mug: 0,
       x: 160,
-      y: this.home.theme === "sakura" ? 174 : 162,
+      y: 162,
       dir: "up",
       moving: false,
       seat: null,
@@ -182,6 +201,7 @@ export class StudyRoom extends Server<Env> {
     });
     this.startLoop();
     this.broadcast();
+    conn.send(JSON.stringify(this.games.view(Date.now())));
   }
 
   onMessage(sender: Connection, raw: string | ArrayBuffer) {
@@ -196,7 +216,17 @@ export class StudyRoom extends Server<Env> {
     if (!p) return;
     const now = Date.now();
 
+    const outside = this.outside.has(p.id);
+    const seats = outside ? this.gardenSeats : this.seats;
+    const layout = outside ? GROVE_SEATS : SEATS;
     switch (msg.t) {
+      case "play":
+        if (this.games.play(p.id,msg,now)) this.sendGames();
+        return;
+      case "gate":
+        if (typeof msg.outside !== "boolean") return;
+        this.travel(p,msg.outside);
+        break;
       case "hello": {
         p.name = cleanName(msg.name);
         p.pet = petChoice(msg.pet);
@@ -216,28 +246,10 @@ export class StudyRoom extends Server<Env> {
           this.lastGift.set(p.id, now);
         }
         if (msg.t === "decorate") {
-          if (!themes.includes(msg.theme) || this.home.theme === msg.theme) return;
-          const switchLayout = (this.home.theme === "sakura") !== (msg.theme === "sakura");
+          if (!themes.includes(msg.theme)) return;
+          this.travel(p, msg.theme === "sakura");
+          if (msg.theme === "sakura" || this.home.theme === msg.theme) break;
           this.home.theme = msg.theme;
-          if (switchLayout) {
-            // Keep original seats and offer returning dock users free indoor chairs.
-            this.seats = this.layout.map((_, i) => this.seats[i] ?? null);
-            for (const player of this.players.values()) {
-              if (player.seat !== null && player.seat >= this.layout.length) {
-                const free = this.seats.indexOf(null);
-                player.seat = free < 0 ? null : free;
-                if (free >= 0) this.seats[free] = player.id;
-              }
-              if (player.seat !== null) {
-                const { x, y, dir } = this.layout[player.seat];
-                Object.assign(player, { x, y, dir });
-              } else {
-                player.x = clamp(player.x, GROVE_BOUNDS.minX, WALK_BOUNDS.maxX);
-                player.y = msg.theme === "sakura" ? 174 : 162;
-              }
-              player.moving = false;
-            }
-          }
           void this.ctx.storage.put("home", this.home);
           break;
         }
@@ -255,16 +267,17 @@ export class StudyRoom extends Server<Env> {
         return;
       }
       case "move": {
+        if (msg.outside !== undefined && msg.outside !== outside) return;
         if (p.seat !== null) break;
         if (
           Number.isFinite(msg.x) &&
           Number.isFinite(msg.y) &&
           DIRS.includes(msg.dir)
         ) {
-          const bounds = this.home.theme === "sakura" ? GROVE_BOUNDS : WALK_BOUNDS;
+          const bounds = outside ? GROVE_BOUNDS : WALK_BOUNDS;
           const x = clamp(msg.x, bounds.minX, bounds.maxX);
           const y = clamp(msg.y, bounds.minY, bounds.maxY);
-          if (this.home.theme === "sakura" && groveBlocked(x, y)) break;
+          if (outside && groveBlocked(x, y)) break;
           p.x = x;
           p.y = y;
           p.dir = msg.dir;
@@ -275,13 +288,13 @@ export class StudyRoom extends Server<Env> {
       case "sit": {
         if (p.seat !== null) break;
         const seat = msg.seat | 0;
-        if (seat < 0 || seat >= this.seats.length) break;
-        if (this.seats[seat] !== null) break;
-        this.seats[seat] = p.id;
+        if (seat < 0 || seat >= seats.length) break;
+        if (seats[seat] !== null) break;
+        seats[seat] = p.id;
         p.seat = seat;
-        p.x = this.layout[seat].x;
-        p.y = this.layout[seat].y;
-        p.dir = this.layout[seat].dir;
+        p.x = layout[seat].x;
+        p.y = layout[seat].y;
+        p.dir = layout[seat].dir;
         p.moving = false;
         p.emote = null;
         p.emoteAt = 0;
@@ -291,8 +304,8 @@ export class StudyRoom extends Server<Env> {
       }
       case "stand": {
         if (p.seat === null) break;
-        Object.assign(p, this.layout[p.seat].stand);
-        this.seats[p.seat] = null;
+        Object.assign(p, layout[p.seat].stand);
+        seats[p.seat] = null;
         p.seat = null;
         p.emote = null;
         p.emoteAt = 0;
@@ -324,11 +337,13 @@ export class StudyRoom extends Server<Env> {
 
   onClose(conn: Connection) {
     const p = this.players.get(conn.id);
-    if (p && p.seat !== null) this.seats[p.seat] = null;
+    if (p && p.seat !== null) (this.outside.has(conn.id) ? this.gardenSeats : this.seats)[p.seat] = null;
+    this.outside.delete(conn.id);
+    if (this.games.leave(conn.id)) this.sendGames();
     this.lastGift.delete(conn.id);
     this.players.delete(conn.id);
     this.pauseIfEmpty();
-    if (this.players.size === 0) this.stopLoop();
+    if (this.players.size === 0) { this.stopLoop(); this.games = new Games(); }
     this.broadcast();
   }
 
@@ -344,7 +359,7 @@ export class StudyRoom extends Server<Env> {
   }
 
   anyoneSeated() {
-    return this.seats.some((id) => id !== null);
+    return this.seats.some(Boolean) || this.gardenSeats.some(Boolean);
   }
 
   resumeIfPaused() {
@@ -359,8 +374,9 @@ export class StudyRoom extends Server<Env> {
 
   tick() {
     const now = Date.now();
+    if (this.games.tick(now)) this.sendGames();
     if (this.timer.running && this.timer.mode === "focus") {
-      this.focusMs += Math.max(0, Math.min(now,this.timer.endsAt)-this.lastTick) * this.seats.filter(Boolean).length;
+      this.focusMs += Math.max(0, Math.min(now,this.timer.endsAt)-this.lastTick) * (this.seats.filter(Boolean).length + this.gardenSeats.filter(Boolean).length);
       if (this.focusMs >= 60000) {
         this.home.minutes += Math.floor(this.focusMs / 60000);
         this.focusMs %= 60000;
@@ -393,14 +409,17 @@ export class StudyRoom extends Server<Env> {
   }
 
   snapshot(you: string): Snapshot {
+    const outside = this.outside.has(you);
     return {
       t: "snapshot",
       now: Date.now(),
       you,
       room: this.name,
-      players: [...this.players.values()],
-      home: this.home,
-      seats: this.seats,
+      roster: Object.fromEntries([...this.players.values()].map(p => [p.id,p.name])),
+      seatedCount: this.seats.filter(Boolean).length + this.gardenSeats.filter(Boolean).length,
+      players: [...this.players.values()].filter(p => this.outside.has(p.id) === outside),
+      home: outside ? {...this.home,theme:"sakura"} : this.home,
+      seats: outside ? this.gardenSeats : this.seats,
       timer: this.timer,
     };
   }

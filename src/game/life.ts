@@ -51,7 +51,8 @@ export class Life {
     }
   }
   draw(now: number, companions: Map<string, Companion>, ox: number, oy: number) {
-    if (now - this.lastFrame < 65 && this.corner.snapshot?.home.theme !== "sakura" && !this.wasOutside) return;
+    if (now - this.lastFrame < 65 && this.corner.snapshot?.home.theme !== "sakura" && !this.wasOutside)
+      return;
     this.lastFrame = now;
     const s = this.corner.snapshot,
       t = now / 1000;
@@ -60,6 +61,8 @@ export class Life {
     this.wasOutside = outside;
     if (outside) grove(this.back.context, now, ox, oy, s?.players ?? []);
     else backdrop(this.back.context, now, home);
+    const me = s?.players.find((p) => p.id === s.you);
+    if (me && !ox) gate(this.back.context, outside, me.x, me.y, t);
     this.back.refresh();
     const c = this.front.context;
     c.clearRect(0, 0, 320, 180);
@@ -149,4 +152,51 @@ export class Life {
     c.restore();
     this.front.refresh();
   }
+}
+
+// A miniature lantern gate. The two panels slide apart as a walker approaches.
+function gate(c: CanvasRenderingContext2D, outside: boolean, x: number, y: number, t: number) {
+  const { box, glow } = brushes(c);
+  const gx = outside ? 307 : 187,
+    gy = outside ? 174 : 70;
+  const open = Math.max(0, Math.min(1, (30 - Math.hypot(x - gx, y - gy)) / 17));
+  c.save();
+  c.translate(gx, gy);
+  glow(0, -12, 25, "#ff999939");
+  box(-9, -24, 18, 24, "#15343c");
+  box(-8, -22, 16, 20, outside ? "#794236" : "#387d70");
+  box(-8, -9, 16, 8, outside ? "#d79354" : "#52a48a");
+  for (let i = 0; i < 24; i++) {
+    const px = ((i * 7) % 16) - 8,
+      py = ((i * 11) % 9) - 22;
+    box(px, py, 2, 2, i % 3 ? "#e36491" : "#ffbec5");
+  }
+  for (const sign of [-1, 1]) {
+    const start = sign === 1 ? 0 : -8;
+    c.save();
+    c.beginPath();
+    c.rect(start, -22, 8, 22);
+    c.clip();
+    c.translate(start + sign * open * 8, 0);
+    box(0, -22, 8, 22, "#692e3fc9");
+    for (let i = 0; i < 3; i++) box(1, -20 + i * 6, 6, 5, "#ffca8977");
+    box(3, -22, 1, 22, "#552432");
+    box(sign === 1 ? 1 : 6, -10, 1, 2, "#ffe79a");
+    c.restore();
+    box(sign * 10 - 1, -29, 3, 30, "#401e31");
+    box(sign * 10, -27, 1, 26, "#c54944");
+    box(sign * 10 - 2, -3, 5, 4, "#372236");
+    box(sign * 12 - 2, -21, 4, 6, "#ec6744");
+    box(sign * 12 - 1, -20, 2, 4, "#fff4b1");
+    glow(sign * 12, -18, 9, "#ffad4c99");
+  }
+  box(-13, -25, 26, 2, "#c75846");
+  box(-15, -29, 30, 3, "#572431");
+  box(-16, -30, 32, 2, "#2d1c30");
+  box(-13, -28, 26, 1, "#ffac67");
+  box(-2, -27, 5, 6, "#783a34");
+  box(0, -26, 1, 4, "#ffda92");
+  box(-1, -25, 3, 1, "#ffda92");
+  glow(0, -24, 6 + Math.sin(t), "#ffc25866");
+  c.restore();
 }

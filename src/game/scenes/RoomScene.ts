@@ -1,3 +1,4 @@
+import { GamePanel } from "../games";
 import { groveImage } from "../art/grove";
 import { TRAIL, groveBlocked, GROVE_BOUNDS, GROVE_SEATS } from "../../../shared/layout";
 
@@ -75,6 +76,7 @@ export class RoomScene extends Phaser.Scene {
   private hud!: Hud;
   private life!: Life;
   private net = new Net();
+  private games!: GamePanel;
   private audio = new Ambience();
 
   private room = "";
@@ -374,6 +376,7 @@ export class RoomScene extends Phaser.Scene {
     kb.on("keydown-E", (ev: KeyboardEvent) => {
       if (ev.repeat || this.typing()) return;
       if (this.me.seat !== null) this.standUp();
+      else if (this.nearGate()) this.travel();
       else if (this.nearBookshelf() && this.nearestFreeSeat() === -1) this.shelf.open();
       else this.trySit();
     });
@@ -394,6 +397,8 @@ export class RoomScene extends Phaser.Scene {
     this.life.wave=()=>this.doEmote("👋");
     this.companion.onPet = () => this.petFriend(this.me.id);
     this.net.onStatus = (s) => this.hud.setStatus(s);
+    this.games = new GamePanel(this.net);
+    document.getElementById("gate")!.onclick = () => this.travel();
     this.net.onSnapshot = (s) => this.applySnapshot(s);
     this.net.onLibrary = (ev) => this.shelf.onLibraryEvent(ev);
     this.net.connect(this.room, this.playerName || "someone", this.look, this.pet);
@@ -525,6 +530,8 @@ export class RoomScene extends Phaser.Scene {
     const changed = this.outside !== outside;
     if (changed) {
       this.outside = outside;
+      document.getElementById("gate")!.textContent = outside ? "↩ Study room" : "🌸 Sakura gate";
+      this.cameras.main.fadeIn(350, 46, 23, 40);
       this.indoors.forEach(obj => {
         if ("visible" in obj) obj.visible = !outside;
       });
@@ -533,6 +540,7 @@ export class RoomScene extends Phaser.Scene {
       this.shelfHover = false;
       this.pendingSeatUntil = 0;
     }
+    this.games.sync(s);
     this.life.sync(s);
     this.offset = s.now - Date.now();
     this.timer = s.timer;
@@ -563,7 +571,7 @@ export class RoomScene extends Phaser.Scene {
       }
       this.updateRemote(r, p);
     }
-    this.seatedCount = seated;
+    this.seatedCount = s.seatedCount ?? seated;
 
     for (const [id, r] of this.remotes) {
       if (!seen.has(id)) {
@@ -679,7 +687,7 @@ export class RoomScene extends Phaser.Scene {
 
     if (this.meEmote && Date.now() - this.meEmoteAt > EMOTE_MS) this.meEmote = null;
 
-    this.hud.setTimer(this.timer, this.offset, this.seatedCount, this.outside);
+    this.hud.setTimer(this.timer, this.offset, this.seatedCount);
     this.hud.updatePlates(this.plateEntries());
   }
 
@@ -707,7 +715,18 @@ export class RoomScene extends Phaser.Scene {
     this.prevTimer = { ...cur };
   }
 
+  private nearGate() {
+    return this.me.seat === null && (this.outside
+      ? Math.abs(this.me.x - 307) < 9
+      : Math.hypot(this.me.x - 187, this.me.y - 70) < 16);
+  }
+
+  private travel() {
+    if (!this.net.send({t:"gate",outside:!this.outside})) this.hud.toast("Connect to use the gate");
+  }
+
   private typing() {
+    if (this.games?.dialog.open) return true;
     if (this.life?.corner.panel.open) return true;
     if (this.hud.modalOpen || this.hud.personaOpen) return true;
     if (this.shelf?.isOpen || this.reader?.isOpen) return true;
@@ -896,6 +915,10 @@ export class RoomScene extends Phaser.Scene {
       return;
     }
     const t = this.timer;
+    if (this.nearGate()) {
+      this.hud.setHint(this.outside ? "E to return to the study room" : "E to open the Sakura gate");
+      return;
+    }
     const near = this.nearestFreeSeat() !== -1;
     if (this.outside) {
       this.hud.setHint(this.me.seat !== null
@@ -956,7 +979,7 @@ export class RoomScene extends Phaser.Scene {
     if (now - this.lastSent.at < 80) return;
     this.lastSent = { x: m.x, y: m.y, dir: m.dir, moving: m.moving, at: now };
     this.net.send({
-      t: "move",
+      t: "move", outside: this.outside,
       x: Math.round(m.x * 10) / 10,
       y: Math.round(m.y * 10) / 10,
       dir: m.dir,
