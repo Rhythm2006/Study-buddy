@@ -60,11 +60,13 @@ test("two independent boards with four seats enforce proximity and one seat per 
   const join = (id, table, near = table) =>
     a.play(id, { t: "play", action: "join", table }, 0, near, account);
   assert.equal(join("x", 0, activityAt(false, 160, 162)), false);
-  assert.ok(join("a", 0, activityAt(false, 74, 139)));
+  assert.equal(activityAt(false, 74, 117), null);
+  assert.equal(activityAt(false, 250, 117), null);
+  assert.ok(join("a", 0, activityAt(false, 64, 164)));
   assert.equal(join("clone", 1), false);
   assert.ok(join("b", 0));
   assert.equal(join("e", 0), false);
-  assert.ok(join("c", 1, activityAt(false, 250, 139)));
+  assert.ok(join("c", 1, activityAt(false, 262, 87)));
   assert.ok(join("d", 1));
   assert.equal(join("e", 1), false);
   const position = a.view(0).tables[0].position;

@@ -3,7 +3,7 @@ import { lightMotion } from "./motion";
 import { grove, blossoms } from "./art/grove";
 import type Phaser from "phaser";
 import { climate, newHome, type Delivery } from "../../shared/home";
-import { CHESS_TABLES, TABLE_Y, ROOM_GATE, GROVE_SEATS, SEATS } from "../../shared/layout";
+import { CHESS_TABLES, ROOM_GATE, GROVE_SEATS, SEATS } from "../../shared/layout";
 import type { Snapshot } from "../../shared/protocol";
 import { Corner } from "./corner";
 import { backdrop, brushes, layer, steam } from "./art/hearth";
@@ -229,8 +229,7 @@ function drawActivities(c: CanvasRenderingContext2D, outside: boolean, panel?: G
     return;
   }
   const occupied = panel?.occupancy();
-  CHESS_TABLES.forEach((x, i) => {
-    const y = TABLE_Y;
+  CHESS_TABLES.forEach(({ x, y }, i) => {
     box(x - 15, y + 4, 30, 5, "#33192488");
     for (const sign of [-1, 1]) {
       box(x + sign * 10 - 2, y, 4, 8, "#402032");

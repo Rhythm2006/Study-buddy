@@ -9,7 +9,7 @@ export interface Seat {
   stand: { x: number; y: number };
 }
 
-export const CHESS_TABLES = [74, 250];
+export const CHESS_TABLES = [{ x: 44, y: 164 }, { x: 282, y: 87 }] as const;
 export const ROOM_W = 320;
 export const ROOM_H = 180;
 export const ROOM_GATE = { x: 15, y: 68 } as const;
@@ -18,7 +18,7 @@ export const WALK_BOUNDS = { minX: 10, maxX: 310, minY: 70, maxY: 174 };
 
 /** things you cannot walk through (x, y, w, h in room pixels) */
 export const BLOCKERS = [
-  ...CHESS_TABLES.map((x) => ({ x: x - 12, y: 106, w: 24, h: 17 })), // chess tables
+  ...CHESS_TABLES.map(({ x, y }) => ({ x: x - 12, y: y - 11, w: 24, h: 17 })), // chess tables
   { x: 114, y: 102, w: 92, h: 38 }, // table
   { x: 18, y: 110, w: 32, h: 30 }, // plant
   { x: 284, y: 118, w: 22, h: 28 }, // lamp
@@ -80,10 +80,9 @@ export const GROVE_SEATS: Seat[] = [
   })),
 ];
 
-export const TABLE_Y = 117;
 export const CHAT_RANGE = 90;
 export function activityAt(outside: boolean, x: number, y: number) {
   if (outside) return x >= 77 && x <= 161 && y >= 165 ? "trivia" : null;
-  const table = CHESS_TABLES.findIndex((cx) => Math.hypot(x - cx, y - TABLE_Y) <= 30);
+  const table = CHESS_TABLES.findIndex(({ x: cx, y: cy }) => Math.hypot(x - cx, y - cy) <= 30);
   return table < 0 ? null : table;
 }
