@@ -107,6 +107,10 @@ export class RoomScene extends Phaser.Scene {
   private readingTitle: string | null = null;
   private shelf!: Shelf;
   private reader!: Reader;
+  private pdfButton = document.getElementById("private-pdf")!;
+  private atTable() {
+    return !this.outside && this.me.seat !== null && this.seats[this.me.seat] === this.me.id;
+  }
   private shelfOutline!: Phaser.GameObjects.Rectangle;
   private shelfHover = false;
   private meSprite!: Phaser.GameObjects.Sprite;
@@ -361,6 +365,27 @@ export class RoomScene extends Phaser.Scene {
 
     /* ---------------- bookshelf + reader ---------------- */
     this.reader = new Reader();
+    const picker = document.querySelector<HTMLInputElement>("#private-file")!;
+    const chooseFile = () => {
+      if (this.atTable() && !this.typing()) picker.click();
+    };
+    this.pdfButton.onclick = chooseFile;
+    // Open the file picker during the trusted key event, before the next game frame.
+    const pickKey = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() === "p" && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) chooseFile();
+    };
+    window.addEventListener("keydown", pickKey);
+    this.events.once("shutdown", () => window.removeEventListener("keydown", pickKey));
+    picker.onchange = () => {
+      const file = picker.files?.[0];
+      picker.value = "";
+      if (!file || !this.atTable() || this.typing()) return;
+      if (!file.size || !/\.pdf$/i.test(file.name)) {
+        this.hud.toast("Choose a non-empty PDF file.");
+        return;
+      }
+      void this.reader.openLocal(file);
+    };
     this.reader.onReadStart = (title) => {
       this.readingTitle = title;
       this.net.send({ t: "reading", title });
@@ -598,6 +623,7 @@ export class RoomScene extends Phaser.Scene {
     this.seats = s.seats;
     const isNewConn = this.me.id !== s.you;
     this.me.id = s.you;
+    if (this.reader.isLocal && (outside || !s.seats.includes(s.you))) this.reader.close();
     // a fresh connection starts with no "reading" presence on the server — restore it
     if (isNewConn && this.readingTitle) {
       this.net.send({ t: "reading", title: this.readingTitle });
@@ -735,6 +761,7 @@ export class RoomScene extends Phaser.Scene {
       this.updateShelfHighlight(time);
     }
     const near=activityAt(this.outside,this.me.x,this.me.y);
+    if (this.pdfButton.hidden === this.atTable()) this.pdfButton.hidden = !this.atTable();
     const music=this.pondSeat();
     const hide=near===null&&!music;
     if(this.activity.hidden!==hide)this.activity.hidden=hide;

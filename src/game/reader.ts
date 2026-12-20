@@ -1,5 +1,5 @@
 import type { PDFDocumentProxy, RenderTask } from "pdfjs-dist";
-import { openPdf } from "./pdf-source";
+import { openLocalPdf, openPdf } from "./pdf-source";
 import { ApiError, bookUrl } from "./library";
 
 export interface ReaderBook {
@@ -32,7 +32,7 @@ function savePage(bookId: string, page: number) {
   localStorage.setItem(PAGE_KEY(bookId), String(page));
 }
 
-/** full-screen PDF.js reader. The PDF bytes only download during a break. */
+/** full-screen PDF.js reader. Shared books download during breaks. Local files stay on this device. */
 export class Reader {
   /** fired when a document is actually open (presence: others see 📖) */
   onReadStart: (title: string) => void = () => {};
@@ -83,17 +83,29 @@ export class Reader {
     return !this.root.classList.contains("hidden");
   }
 
-  async open(book: ReaderBook, room: string) {
+  private local = false;
+  get isLocal() { return this.local; }
+
+  openLocal(file: File) {
+    return this.load({ title: file.name, id: "", size: file.size, author: "" }, "", file);
+  }
+
+  open(book: ReaderBook, room: string) {
+    return this.load(book, room);
+  }
+
+  private async load(book: ReaderBook, room: string, file?: File) {
     this.teardown();
     this.seq += 1;
     const seq = this.seq;
 
+    this.local = !!file;
     this.book = book;
     this.page = 1;
     this.zoom = 1;
     this.announced = false;
     this.titleEl.textContent = book.title;
-    this.authorEl.textContent = book.author ? `by ${book.author}` : "";
+    this.authorEl.textContent = file ? "Private PDF · only you can see this file" : book.author ? `by ${book.author}` : "";
     this.pagesEl.textContent = "– / –";
     this.root.classList.remove("hidden");
     this.bannerEl.classList.add("hidden");
@@ -106,7 +118,9 @@ export class Reader {
     try {
       const controller = new AbortController();
       this.controller = controller;
-      const task = await openPdf(
+      const task = file ? await openLocalPdf(file, controller, error => {
+        if (seq === this.seq) this.showError(error);
+      }) : await openPdf(
         bookUrl(room, book.id), book.size, controller,
         error => {
           if (seq === this.seq) this.showError(error);
@@ -128,13 +142,13 @@ export class Reader {
         return;
       }
       this.doc = doc;
-      this.page = Math.min(Math.max(1, savedPage(book.id)), doc.numPages);
+      this.page = file ? 1 : Math.min(Math.max(1, savedPage(book.id)), doc.numPages);
       this.zoom = 1;
       this.statusEl.classList.add("hidden");
       this.canvas.classList.remove("hidden");
       this.setControls(true);
       this.announced = true;
-      this.onReadStart(book.title);
+      this.onReadStart(file ? "a private PDF" : book.title);
       await this.render();
     } catch (err) {
       if (seq !== this.seq) return;
@@ -148,6 +162,10 @@ export class Reader {
     window.removeEventListener("keydown", this.onKey, true);
     this.teardown();
     this.book = null;
+    this.local = false;
+    this.titleEl.textContent = "";
+    this.authorEl.textContent = "";
+    this.canvas.width = this.canvas.height = 0;
     this.root.classList.add("hidden");
     this.bannerEl.classList.add("hidden");
     this.zoom = 1;
@@ -183,7 +201,7 @@ export class Reader {
     if (this.breakActive === active) return;
     this.breakActive = active;
     if (!this.isOpen) return;
-    this.bannerEl.classList.toggle("hidden", active);
+    this.bannerEl.classList.toggle("hidden", active || this.local);
   }
 
   private turn(delta: number) {
@@ -192,7 +210,7 @@ export class Reader {
     const next = Math.min(doc.numPages, Math.max(1, this.page + delta));
     if (next === this.page) return;
     this.page = next;
-    savePage(this.book!.id, next);
+    if (!this.local) savePage(this.book!.id, next);
     this.onPageTurn();
     void this.render();
   }
@@ -249,7 +267,7 @@ export class Reader {
     if (this.renderTask === task) this.renderTask = null;
     if (this.doc !== doc || this.page !== page.pageNumber) return;
     this.updatePages();
-    if (this.breakActive && this.page < doc.numPages) {
+    if ((this.local || this.breakActive) && this.page < doc.numPages) {
       void doc.getPage(this.page + 1).catch(() => {});
     }
   }
