@@ -209,6 +209,7 @@ export class Companion {
   buddy?: { x: number; y: number; pet: Pet };
   side = 1;
   moving = false;
+  outside = false;
   onPet = () => {};
   private scene: Phaser.Scene;
 
@@ -234,10 +235,10 @@ export class Companion {
     if (this.buddy && (this.sleeping || (pet === "chick" && this.buddy.pet === "chick"))) {
       tx = (x + this.buddy.x) / 2 + this.side * 7;
       ty = Math.min(174, (y + this.buddy.y) / 2 + 8);
-    } else if (!seated && pet === "frog" && t % 55 < 7) {
+    } else if (!this.outside && !seated && pet === "frog" && t % 55 < 7) {
       tx = 73;
       ty = 52;
-    } else if (!seated && pet === "bunny" && t % 45 < 6) {
+    } else if (!this.outside && !seated && pet === "bunny" && t % 45 < 6) {
       tx = 44;
       ty = 131;
     }

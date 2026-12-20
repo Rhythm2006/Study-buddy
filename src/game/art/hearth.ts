@@ -50,6 +50,7 @@ export function backdrop(c: CanvasRenderingContext2D, now: number, home: Home) {
   const t = now / 1000,
     { hour, weather, phase, event, night } = climate(now, home.offset ?? new Date().getTimezoneOffset());
   const { box, dot, line, glow, heart } = brushes(c);
+  if (home.theme === "sakura") return;
   const [fabric, trim] = palettes[home.theme];
   const dark = "#39212b",
     wood = "#79402f",

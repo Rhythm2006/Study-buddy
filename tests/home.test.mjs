@@ -29,3 +29,14 @@ test("new rooms start independently and invalid pets are ignored", () => {
   assert.equal(newHome().minutes, 0);
   assert.equal(petChoice("unknown"), "none");
 });
+
+import { GROVE_BOUNDS, GROVE_SEATS, SEATS } from "../shared/layout.ts";
+test("the grove preserves every seat and gives each player a reachable path", () => {
+  assert.equal(GROVE_SEATS.length, SEATS.length);
+  assert.equal(new Set(GROVE_SEATS.map(s => s.x)).size, SEATS.length);
+  for (const { x, y, stand } of GROVE_SEATS) {
+    assert.ok(stand.x >= GROVE_BOUNDS.minX && stand.x <= GROVE_BOUNDS.maxX);
+    assert.ok(stand.y >= GROVE_BOUNDS.minY && stand.y <= GROVE_BOUNDS.maxY);
+    assert.ok(Math.hypot(stand.x - x, stand.y - y) < 27);
+  }
+});

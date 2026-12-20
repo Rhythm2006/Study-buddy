@@ -1,6 +1,7 @@
+import { grove, blossoms } from "./art/grove";
 import type Phaser from "phaser";
 import { climate, newHome, type Delivery } from "../../shared/home";
-import { SEATS } from "../../shared/layout";
+import { GROVE_SEATS, SEATS } from "../../shared/layout";
 import type { Snapshot } from "../../shared/protocol";
 import { Corner } from "./corner";
 import { backdrop, brushes, layer, steam } from "./art/hearth";
@@ -54,25 +55,28 @@ export class Life {
     const s = this.corner.snapshot,
       t = now / 1000;
     const home = s?.home ?? newHome();
-    backdrop(this.back.context, now, home);
+    const outside = home.theme === "sakura";
+    if (outside) grove(this.back.context, now);
+    else backdrop(this.back.context, now, home);
     this.back.refresh();
     const c = this.front.context;
     c.clearRect(0, 0, 320, 180);
     const { box, glow, heart, line } = brushes(c);
     const { event, phase, night } = climate(now, home.offset ?? 0);
-    if (night) box(0, 0, 320, 180, "#21134522");
-    if (event === "plane") {
+    if (outside) blossoms(c, now);
+    if (!outside && night) box(0, 0, 320, 180, "#21134522");
+    if (!outside && event === "plane") {
       const x = phase * 21 - 15,
         y = 72 + Math.sin(t) * 4;
       for (let j = 0; j < 5; j++) box(x, y + j, 10 - j * 2, 1, j < 2 ? "#fff4d7" : "#d8ad90");
       if (this.event !== event) this.corner.toast("A paper plane says “One small step counts.”");
     }
     this.event = event;
-    const chair = SEATS[this.corner.seat];
+    const chair = (outside ? GROVE_SEATS : SEATS)[this.corner.seat];
     if (chair && !s?.seats[this.corner.seat]) glow(chair.x, chair.y, 12, "#ffe89280");
     if (s) {
       for (const p of s.players) {
-        if (p.seat !== null) {
+        if (!outside && p.seat !== null) {
           steam(c, p.seat, t, p.mug);
           glow(p.x, p.y - 7, 14, "#ffca6622");
         }
@@ -83,6 +87,7 @@ export class Life {
         const friend = s.players.find(
           (q) => q !== p && q.pet !== "none" && Math.hypot(q.x - p.x, q.y - p.y) < 40,
         );
+        pal.outside = outside;
         pal.buddy = friend;
         pal.moving = p.moving;
         pal.side = friend && p.id < friend.id ? -1 : 1;

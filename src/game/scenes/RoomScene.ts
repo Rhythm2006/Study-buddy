@@ -1,3 +1,5 @@
+import { GROVE_BOUNDS, GROVE_SEATS } from "../../../shared/layout";
+import { groveImage } from "../art/grove";
 import { Life } from "../life";
 import { Companion } from "../art/pets";
 import { petChoice, type Pet } from "../../../shared/pets";
@@ -115,6 +117,12 @@ export class RoomScene extends Phaser.Scene {
 
   private cursors!: Phaser.Types.Input.Keyboard.CursorKeys;
   private keys!: Record<string, Phaser.Input.Keyboard.Key>;
+
+  private indoors: Phaser.GameObjects.GameObject[] = [];
+  private outside = false;
+  private get layout() {
+    return this.outside ? GROVE_SEATS : SEATS;
+  }
 
   private mugs: Phaser.GameObjects.Image[] = [];
   private motes!: Phaser.GameObjects.Graphics;
@@ -263,6 +271,13 @@ export class RoomScene extends Phaser.Scene {
       .setDepth(870);
 
     this.add.image(0, 0, "vignette").setOrigin(0, 0).setDepth(880);
+
+    // All objects built so far belong to the indoor scene.
+    this.indoors = this.children.getChildren().slice();
+    this.game.canvas.style.backgroundSize = "100% 100%";
+    document.getElementById("grove-books")!.onclick = () => {
+      if (!this.typing()) this.shelf.open();
+    };
 
     /* ---------------- local player ---------------- */
     this.playerName = (localStorage.getItem(NAME_KEY) ?? "").slice(0, 18);
@@ -442,7 +457,7 @@ export class RoomScene extends Phaser.Scene {
   private trySit() {
     const seat = this.nearestFreeSeat();
     if (seat === -1) return;
-    const s = SEATS[seat];
+    const s = this.layout[seat];
     this.me.seat = seat;
     this.me.x = s.x;
     this.me.y = s.y;
@@ -463,7 +478,7 @@ export class RoomScene extends Phaser.Scene {
   private standUp() {
     const seat = this.me.seat;
     if (seat === null) return;
-    const stand = SEATS[seat].stand;
+    const stand = this.layout[seat].stand;
     this.me.seat = null;
     this.me.x = stand.x;
     this.me.y = stand.y;
@@ -486,7 +501,7 @@ export class RoomScene extends Phaser.Scene {
     for (let i = 0; i < SEATS.length; i++) {
       const owner = this.seats[i];
       if (owner && owner !== this.me.id) continue;
-      const s = SEATS[i];
+      const s = this.layout[i];
       const d = Phaser.Math.Distance.Between(this.me.x, this.me.y, s.x, s.y);
       if (d < bestD) {
         bestD = d;
@@ -501,6 +516,18 @@ export class RoomScene extends Phaser.Scene {
   /* ================================================================ */
 
   private applySnapshot(s: Snapshot) {
+    const outside = s.home.theme === "sakura";
+    const changed = this.outside !== outside;
+    if (changed) {
+      this.outside = outside;
+      this.indoors.forEach(obj => {
+        if ("visible" in obj) obj.visible = !outside;
+      });
+      this.game.canvas.style.backgroundImage = outside ? `url("${groveImage.src}")` : "";
+      document.getElementById("grove-books")!.hidden = !outside;
+      this.shelfHover = false;
+      this.pendingSeatUntil = 0;
+    }
     this.life.sync(s);
     this.offset = s.now - Date.now();
     this.timer = s.timer;
@@ -517,7 +544,9 @@ export class RoomScene extends Phaser.Scene {
     for (const p of s.players) {
       if (p.seat !== null) seated++;
       if (p.id === s.you) {
-        this.adoptServerSeat(p);
+        if (changed || (isNewConn && outside)) {
+          Object.assign(this.me, { x:p.x, y:p.y, seat:p.seat, dir:p.dir, moving:false });
+        } else this.adoptServerSeat(p);
         continue;
       }
       seen.add(p.id);
@@ -621,20 +650,22 @@ export class RoomScene extends Phaser.Scene {
     this.handleInput(dt);
     this.updateMe(dt);
     this.updateRemotes(dt);
-    this.updateMugs();
+    if (!this.outside) this.updateMugs();
     const companions=new Map([[this.me.id,this.companion]]);
     for(const r of this.remotes.values())companions.set(r.id,r.companion);
     this.life.draw(this.serverNow(),companions);
     if(onBreak)this.life.corner.reveal();
-    this.updateWeather(dt, time);
-    this.updateWash(dt);
-    this.updateShelfHighlight(time);
+    if (!this.outside) {
+      this.updateWeather(dt, time);
+      this.updateWash(dt);
+      this.updateShelfHighlight(time);
+    }
     this.updateHints();
     this.sendMove();
 
     if (this.meEmote && Date.now() - this.meEmoteAt > EMOTE_MS) this.meEmote = null;
 
-    this.hud.setTimer(this.timer, this.offset, this.seatedCount);
+    this.hud.setTimer(this.timer, this.offset, this.seatedCount, this.outside);
     this.hud.updatePlates(this.plateEntries());
   }
 
@@ -672,6 +703,7 @@ export class RoomScene extends Phaser.Scene {
 
   /** the wall bookshelf's walk-up zone (top-right corner of the room) */
   private nearBookshelf() {
+    if (this.outside) return false;
     const z = BOOKSHELF.zone;
     return this.me.x >= z.x1 && this.me.x <= z.x2 && this.me.y >= z.y1 && this.me.y <= z.y2;
   }
@@ -718,9 +750,10 @@ export class RoomScene extends Phaser.Scene {
     const dx = vx * WALK_SPEED * dt;
     const dy = vy * WALK_SPEED * dt;
 
-    const nx = Phaser.Math.Clamp(this.me.x + dx, WALK_BOUNDS.minX, WALK_BOUNDS.maxX);
+    const bounds = this.outside ? GROVE_BOUNDS : WALK_BOUNDS;
+    const nx = Phaser.Math.Clamp(this.me.x + dx, bounds.minX, bounds.maxX);
     if (!this.blocked(nx, this.me.y)) this.me.x = nx;
-    const ny = Phaser.Math.Clamp(this.me.y + dy, WALK_BOUNDS.minY, WALK_BOUNDS.maxY);
+    const ny = Phaser.Math.Clamp(this.me.y + dy, bounds.minY, bounds.maxY);
     if (!this.blocked(this.me.x, ny)) this.me.y = ny;
 
     this.me.anim += dt * 9;
@@ -837,6 +870,12 @@ export class RoomScene extends Phaser.Scene {
     }
     const t = this.timer;
     const near = this.nearestFreeSeat() !== -1;
+    if (this.outside) {
+      this.hud.setHint(this.me.seat !== null
+        ? "E to stand · Space to focus · 1–4 to react"
+        : near ? "E to sit under the blossoms" : "Walk along the path to a free spot");
+      return;
+    }
     const nearShelf = this.me.seat === null && !near && this.nearBookshelf();
     if (this.me.seat !== null) {
       if (t.running && t.mode === "break") {

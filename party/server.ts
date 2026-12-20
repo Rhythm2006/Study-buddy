@@ -3,7 +3,7 @@ import { petChoice } from "../shared/pets";
 import { servePdf, storePdf, deletePdf } from "./pdf";
 import { getServerByName, routePartykitRequest, Server } from "partyserver";
 import type { Connection } from "partyserver";
-import { SEATS, WALK_BOUNDS, type Dir } from "../shared/layout";
+import { GROVE_SEATS, GROVE_BOUNDS, SEATS, WALK_BOUNDS, type Dir } from "../shared/layout";
 import type {
   ClientMsg,
   PlayerState,
@@ -161,6 +161,10 @@ export class StudyRoom extends Server<Env> {
   /* room presence (websocket)                                        */
   /* ================================================================ */
 
+  private get layout() {
+    return this.home.theme === "sakura" ? GROVE_SEATS : SEATS;
+  }
+
   onConnect(conn: Connection) {
     this.players.set(conn.id, {
       id: conn.id,
@@ -168,7 +172,7 @@ export class StudyRoom extends Server<Env> {
       look: Math.floor(Math.random() * 8),
       pet: "none", petName: "", mug: 0,
       x: 160,
-      y: 162,
+      y: this.home.theme === "sakura" ? 174 : 162,
       dir: "up",
       moving: false,
       seat: null,
@@ -213,7 +217,20 @@ export class StudyRoom extends Server<Env> {
         }
         if (msg.t === "decorate") {
           if (!themes.includes(msg.theme) || this.home.theme === msg.theme) return;
+          const switchLayout = (this.home.theme === "sakura") !== (msg.theme === "sakura");
           this.home.theme = msg.theme;
+          if (switchLayout) {
+            for (const player of this.players.values()) {
+              if (player.seat !== null) {
+                const { x, y, dir } = this.layout[player.seat];
+                Object.assign(player, { x, y, dir });
+              } else {
+                player.x = Math.max(GROVE_BOUNDS.minX, player.x);
+                player.y = msg.theme === "sakura" ? 174 : 162;
+              }
+              player.moving = false;
+            }
+          }
           void this.ctx.storage.put("home", this.home);
           break;
         }
@@ -237,8 +254,9 @@ export class StudyRoom extends Server<Env> {
           Number.isFinite(msg.y) &&
           DIRS.includes(msg.dir)
         ) {
-          p.x = clamp(msg.x, WALK_BOUNDS.minX, WALK_BOUNDS.maxX);
-          p.y = clamp(msg.y, WALK_BOUNDS.minY, WALK_BOUNDS.maxY);
+          const bounds = this.home.theme === "sakura" ? GROVE_BOUNDS : WALK_BOUNDS;
+          p.x = clamp(msg.x, bounds.minX, bounds.maxX);
+          p.y = clamp(msg.y, bounds.minY, bounds.maxY);
           p.dir = msg.dir;
           p.moving = !!msg.moving;
         }
@@ -251,9 +269,9 @@ export class StudyRoom extends Server<Env> {
         if (this.seats[seat] !== null) break;
         this.seats[seat] = p.id;
         p.seat = seat;
-        p.x = SEATS[seat].x;
-        p.y = SEATS[seat].y;
-        p.dir = SEATS[seat].dir;
+        p.x = this.layout[seat].x;
+        p.y = this.layout[seat].y;
+        p.dir = this.layout[seat].dir;
         p.moving = false;
         p.emote = null;
         p.emoteAt = 0;

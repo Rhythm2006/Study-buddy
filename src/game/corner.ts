@@ -1,3 +1,4 @@
+import { groveImage } from "./art/grove";
 import type Phaser from "phaser";
 import type { Net } from "./net";
 import type { Ambience } from "./audio";
@@ -32,8 +33,8 @@ export class Corner {
  <label>Favourite mug<select id="mug"><option>Honey</option><option>Mint</option><option>Berry</option><option>Bluebell</option></select></label>
  <label>Favourite chair<select id="chair"><option value="-1">No preference</option>${SEATS.map((_, i) => `<option value="${i}">${["North left", "North middle", "North right", "South left", "South middle", "South right", "West", "East"][i]}</option>`).join("")}</select></label>
  <small>Your chair glows when free. Walk over and press E.</small>
- <h3>Room decorations · shared</h3><div id="themes"></div>
- <small>Everyone grows the hanging plants by studying together.</small>
+ <h3>Room theme · shared</h3><div id="themes"></div>
+ <small>Choose sakura to study under the cherry tree. Amber, rose and pine bring everyone indoors.</small>
  </section>
  <section hidden><label>Send to<select id="who"></select></label>
  <div id="gifts"></div><small>Stand close to share a blanket. Click any pet in the room to give it a heart.</small>
@@ -81,10 +82,15 @@ export class Corner {
       localStorage.setItem(this.key + ":seat", chair.value);
     };
     net.personalize(this.petName, this.mug);
-    for (const theme of themes)
-      button(get("themes"), theme, () => {
+    for (const theme of themes) {
+      const choice = button(get("themes"), theme, () => {
         if (!net.send({ t: "decorate", theme })) this.status("Connect to change the room");
       });
+      if (theme === "sakura") {
+        choice.id = "sakura";
+        choice.style.backgroundImage = `linear-gradient(90deg, #1e1228cb, transparent),url("${groveImage.src}")`;
+      }
+    }
     let sentAt = 0;
     const letter = get<HTMLInputElement>("letter");
     for (const [kind, label] of Object.entries({
@@ -142,7 +148,11 @@ export class Corner {
           const thumb = document.createElement("canvas");
           thumb.width = 320;
           thumb.height = 180;
-          thumb.getContext("2d")!.drawImage(image, 0, 0, 320, 180);
+          const ctx = thumb.getContext("2d")!;
+          if (this.snapshot?.home.theme === "sakura" && groveImage.naturalWidth) {
+            ctx.drawImage(groveImage, 0, 0, 320, 180);
+          }
+          ctx.drawImage(image, 0, 0, 320, 180);
           this.remember("Photo", thumb.toDataURL());
           this.album();
         }
@@ -160,9 +170,18 @@ export class Corner {
   refresh() {
     const s = this.snapshot;
     if (!s || !this.panel.open) return;
+    const outside = s.home.theme === "sakura";
+    const chair = this.panel.querySelector<HTMLSelectElement>("#chair")!;
+    if (chair.dataset.theme !== s.home.theme) {
+      chair.dataset.theme = s.home.theme;
+      Array.from(chair.options).slice(1).forEach((option,i)=>{
+        option.dataset.indoor ??= option.text;
+        option.text = outside ? (i < 3 ? "Bench " + (i + 1) : "Grass " + (i - 2)) : option.dataset.indoor;
+      });
+    }
     const { hour, weather } = climate(s.now, s.home.offset ?? 0);
     this.panel.querySelector("#sky")!.textContent =
-      `${Math.floor(hour)}:${String(Math.floor(hour * 60) % 60).padStart(2, "0")} · ${weather} · ${s.home.minutes} focus minutes together`;
+      `${Math.floor(hour)}:${String(Math.floor(hour * 60) % 60).padStart(2, "0")} · ${outside ? "cherry grove" : weather} · ${s.home.minutes} focus minutes together`;
     this.panel
       .querySelectorAll("#themes button")
       .forEach((b) => b.setAttribute("aria-pressed", String(b.textContent === s.home.theme)));

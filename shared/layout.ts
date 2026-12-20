@@ -47,3 +47,12 @@ export const BREAK_MS = 5 * 60_000;
 
 export const EMOTES = ["👋", "☕", "💛", "✨"] as const;
 export type Emote = (typeof EMOTES)[number];
+
+/** Same seat IDs in both settings so switching never interrupts a session. */
+export const GROVE_SEATS: Seat[] = [109, 129, 149, 184, 211, 238, 265, 292].map((x, i) => ({
+  x,
+  y: i < 3 ? 169 : 174,
+  dir: "down",
+  stand: { x, y: 174 },
+}));
+export const GROVE_BOUNDS = { minX: 77, maxX: 310, minY: 169, maxY: 176 };
