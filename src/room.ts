@@ -3,7 +3,9 @@ import { ROOM_H, ROOM_W } from "../shared/layout";
 import { RoomScene } from "./game/scenes/RoomScene";
 
 const game = new Phaser.Game({
-  type: Phaser.AUTO,
+  // Direct 2D drawing avoids uploading the two dynamic canvas textures
+  // to WebGL on every refresh, especially costly on software GL.
+  type: Phaser.CANVAS,
   parent: "game",
   width: ROOM_W,
   height: ROOM_H,

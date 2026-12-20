@@ -166,6 +166,10 @@ export class StudyRoom extends Server<Env> {
   /* room presence (websocket)                                        */
   /* ================================================================ */
 
+  private compact = new Set<string>();
+  private moved = new Set<string>();
+  private lastFull = 0;
+  private needsSnapshot = false;
   private games = new Games();
   private outside = new Set<string>();
   private gardenSeats: (string | null)[] = GROVE_SEATS.map(() => null);
@@ -244,7 +248,8 @@ export class StudyRoom extends Server<Env> {
     });
     this.report();
     this.startLoop();
-    this.broadcast();
+    conn.send(JSON.stringify(this.snapshot(conn.id)));
+    this.needsSnapshot = true;
     conn.send(JSON.stringify(this.games.view(Date.now())));
   }
 
@@ -273,6 +278,7 @@ export class StudyRoom extends Server<Env> {
         this.travel(p,msg.outside);
         break;
       case "hello": {
+        if (msg.compact) this.compact.add(p.id);
 
         p.pet = petChoice(msg.pet);
         p.petName = cleanText(String(msg.petName ?? ""), 16);
@@ -283,7 +289,8 @@ export class StudyRoom extends Server<Env> {
         }
         p.look = Number.isFinite(msg.look) ? Math.abs(msg.look | 0) % 8 : p.look;
         this.ctx.waitUntil(this.directory.profile(this.accounts.get(p.id)!.id,p.look,p.pet));
-        break;
+        this.needsSnapshot = true;
+        return;
       }
       case "decorate":
       case "gift": {
@@ -314,7 +321,7 @@ export class StudyRoom extends Server<Env> {
       }
       case "move": {
         if (msg.outside !== undefined && msg.outside !== outside) return;
-        if (p.seat !== null) break;
+        if (p.seat !== null) return;
         if (
           Number.isFinite(msg.x) &&
           Number.isFinite(msg.y) &&
@@ -323,13 +330,15 @@ export class StudyRoom extends Server<Env> {
           const bounds = outside ? GROVE_BOUNDS : WALK_BOUNDS;
           const x = clamp(msg.x, bounds.minX, bounds.maxX);
           const y = clamp(msg.y, bounds.minY, bounds.maxY);
-          if (outside && groveBlocked(x, y)) break;
+          if (outside && groveBlocked(x, y)) return;
+          if (x === p.x && y === p.y && msg.dir === p.dir && !!msg.moving === p.moving) return;
           p.x = x;
           p.y = y;
           p.dir = msg.dir;
           p.moving = !!msg.moving;
+          this.moved.add(p.id);
         }
-        break;
+        return;
       }
       case "sit": {
         if (p.seat !== null) break;
@@ -362,8 +371,9 @@ export class StudyRoom extends Server<Env> {
         if (typeof msg.emote === "string" && msg.emote.length <= 8) {
           p.emote = msg.emote;
           p.emoteAt = now;
+          this.needsSnapshot = true;
         }
-        break;
+        return;
       }
       case "reading": {
         // presence only: the API enforces that files can only be fetched during a break
@@ -388,6 +398,7 @@ export class StudyRoom extends Server<Env> {
     if (this.games.leave(conn.id)) this.sendGames();
     this.lastGift.delete(conn.id);
     this.players.delete(conn.id);
+    this.compact.delete(conn.id);
     this.accounts.delete(conn.id);
     this.report();
     this.pauseIfEmpty();
@@ -442,17 +453,41 @@ export class StudyRoom extends Server<Env> {
       }
     }
     this.lastTick = now;
+    let changed = false;
     if (this.timer.running && now >= this.timer.endsAt) {
+      changed = true;
       this.setTimer(flipTimer(this.timer, now, this.anyoneSeated()));
     }
     // let go of emotes once they have faded
     for (const p of this.players.values()) {
       if (p.emote && now - p.emoteAt > 4000) {
+        changed = true;
         p.emote = null;
         p.emoteAt = 0;
       }
     }
-    this.broadcast();
+    if (this.needsSnapshot || changed || now - this.lastFull >= 3000) this.broadcast();
+    else if (this.moved.size) this.flushMoves();
+  }
+
+  // Reliable WebSockets preserve ordering. Share one encoded movement batch
+  // per area per tick. Full snapshots still cover joins, seat changes and travel.
+  private flushMoves() {
+    const batches = new Map<boolean, string>();
+    for (const outside of [false, true]) {
+      const moves = [];
+      for (const id of this.moved) {
+        const p = this.players.get(id);
+        if (p && this.outside.has(id) === outside) moves.push([id,p.x,p.y,p.dir,p.moving]);
+      }
+      if (moves.length) batches.set(outside, JSON.stringify({t:"positions",moves}));
+    }
+    this.moved.clear();
+    for (const c of this.getConnections()) {
+      const batch = batches.get(this.outside.has(c.id));
+      if (!batch || !this.players.has(c.id)) continue;
+      c.send(this.compact.has(c.id) ? batch : JSON.stringify(this.snapshot(c.id)));
+    }
   }
 
   startLoop() {
@@ -483,9 +518,21 @@ export class StudyRoom extends Server<Env> {
   }
 
   broadcast() {
+    this.needsSnapshot = false;
+    this.lastFull = Date.now();
+    this.moved.clear();
+    const frames = new Map<boolean,string>();
     for (const conn of this.getConnections()) {
       if (!this.players.has(conn.id)) continue;
-      conn.send(JSON.stringify(this.snapshot(conn.id)));
+      const outside = this.outside.has(conn.id);
+      let frame = frames.get(outside);
+      if (!frame) {
+        const snapshot = this.snapshot(conn.id);
+        // Only the recipient ID varies within an area.
+        frame = JSON.stringify({...snapshot,you:undefined}).slice(0,-1);
+        frames.set(outside,frame);
+      }
+      conn.send(frame + ',"you":' + JSON.stringify(conn.id) + '}');
     }
   }
 

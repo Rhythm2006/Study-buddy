@@ -9,7 +9,7 @@ export type NetStatus = "connecting" | "online" | "offline";
 export class Net {
   private socket: PartySocket | null = null;
   private helloTimer: ReturnType<typeof setTimeout> | null = null;
-  private hello = { name: "someone", look: 0, pet: "none" as Pet };
+  private hello = { compact:true, name: "someone", look: 0, pet: "none" as Pet };
 
   status: NetStatus = "connecting";
   onDelivery: (message: Delivery) => void = () => {};
@@ -19,6 +19,7 @@ export class Net {
     this.send({t:"hello", ...this.hello, ...this.extras});
   }
   onGames: (s: import("../../party/games").GameView) => void = () => {};
+  onPositions: (s: import("../../shared/protocol").Positions) => void = () => {};
   onSnapshot: (s: Snapshot) => void = () => {};
   onStatus: (s: NetStatus) => void = () => {};
   onLibrary: (ev: LibraryEvent) => void = () => {};
@@ -28,7 +29,7 @@ export class Net {
   }
 
   connect(room: string, name: string, look: number, pet: Pet) {
-    this.hello = { name, look, pet };
+    this.hello = { compact:true, name, look, pet };
     // Same-origin by default: Vite proxies /parties to the local Worker in dev,
     // and in production the Worker itself serves both the page and the rooms.
     // VITE_PARTY_HOST overrides this when the client is hosted elsewhere.
@@ -55,7 +56,8 @@ export class Net {
       try {
         const msg = JSON.parse(ev.data as string) as ServerMsg;
         if (!msg || typeof msg !== "object") return;
-        if(msg.t==="games") this.onGames(msg);
+        if(msg.t==="positions") this.onPositions(msg);
+        else if(msg.t==="games") this.onGames(msg);
         else if (msg.t === "delivery") this.onDelivery(msg);
         else if (msg.t === "snapshot") this.onSnapshot(msg);
         else if (msg.t === "library") this.onLibrary(msg);
@@ -67,7 +69,7 @@ export class Net {
   }
 
   setHello(name: string, look: number, pet: Pet) {
-    this.hello = { name, look, pet };
+    this.hello = { compact:true, name, look, pet };
     this.send({ t: "hello", ...this.hello, ...this.extras });
   }
 

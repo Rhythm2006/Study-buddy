@@ -1,3 +1,4 @@
+import { reducedMotion } from "../motion";
 import { GamePanel } from "../games";
 import { groveImage } from "../art/grove";
 import { ROOM_GATE, TRAIL, groveBlocked, GROVE_BOUNDS, GROVE_SEATS } from "../../../shared/layout";
@@ -399,6 +400,15 @@ export class RoomScene extends Phaser.Scene {
     this.net.onStatus = (s) => this.hud.setStatus(s);
     this.games = new GamePanel(this.net);
     document.getElementById("gate")!.onclick = () => this.travel();
+    this.net.onPositions = ({moves}) => {
+      for (const [id,x,y,dir,moving] of moves) {
+        const p=this.livePlayers.get(id);
+        if (!p || p.seat !== null) continue;
+        Object.assign(p,{x,y,dir,moving});
+        const r=this.remotes.get(id);
+        if (r) this.updateRemote(r,p);
+      }
+    };
     this.net.onSnapshot = (s) => this.applySnapshot(s);
     this.net.onLibrary = (ev) => this.shelf.onLibraryEvent(ev);
     this.net.connect(this.room, this.playerName || "someone", this.look, this.pet);
@@ -525,7 +535,10 @@ export class RoomScene extends Phaser.Scene {
   /* snapshots from the room server                                   */
   /* ================================================================ */
 
+  private companions = new Map<string,Companion>();
+  private livePlayers = new Map<string,PlayerState>();
   private applySnapshot(s: Snapshot) {
+    this.livePlayers = new Map(s.players.map(p=>[p.id,p]));
     const outside = s.home.theme === "sakura";
     const changed = this.outside !== outside;
     if (changed) {
@@ -571,6 +584,9 @@ export class RoomScene extends Phaser.Scene {
       }
       this.updateRemote(r, p);
     }
+    this.companions.clear();
+    this.companions.set(this.me.id,this.companion);
+    for(const r of this.remotes.values())if(seen.has(r.id))this.companions.set(r.id,r.companion);
     this.seatedCount = s.seatedCount ?? seated;
 
     for (const [id, r] of this.remotes) {
@@ -673,9 +689,7 @@ export class RoomScene extends Phaser.Scene {
     this.updateMe(dt);
     this.updateRemotes(dt);
     if (!this.outside) this.updateMugs();
-    const companions=new Map([[this.me.id,this.companion]]);
-    for(const r of this.remotes.values())companions.set(r.id,r.companion);
-    this.life.draw(this.serverNow(), companions, ox, oy);
+    this.life.draw(this.serverNow(), this.companions, ox, oy);
     if(onBreak)this.life.corner.reveal();
     if (!this.outside) {
       this.updateWeather(dt, time);
@@ -807,8 +821,8 @@ export class RoomScene extends Phaser.Scene {
   }
 
   private restingFrame() {
-    return 12 + (matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 :
-      [0, 1, 0, 2][Math.floor(this.serverNow() / 360) % 4]);
+    return 12 + (reducedMotion() ? 0 :
+      [0, 1, 0, 2][Math.floor(performance.now() / 360) % 4]);
   }
 
   private updateMe(dt: number) {
@@ -826,7 +840,7 @@ export class RoomScene extends Phaser.Scene {
 
   private updateRemotes(dt: number) {
     for (const r of this.remotes.values()) {
-      const k = Math.min(1, dt * 14);
+      const k = 1 - Math.exp(-dt * 15);
       const dx = r.tx - r.rx;
       const dy = r.ty - r.ry;
       if (Math.abs(dx) + Math.abs(dy) > 48) {

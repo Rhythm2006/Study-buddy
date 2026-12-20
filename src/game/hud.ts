@@ -26,6 +26,7 @@ interface Plate {
   root: HTMLDivElement;
   name: HTMLSpanElement;
   bubble: HTMLDivElement;
+  position?: string;
   shownName: string;
   shownBubble: string | null;
   shownTitle: string;
@@ -379,7 +380,11 @@ export class Hud {
 
       const sx = rect.left + e.x * scale;
       const sy = rect.top + (e.y - 25) * scale;
-      plate.root.style.transform = `translate(${sx.toFixed(1)}px, ${sy.toFixed(1)}px) translate(-50%, -100%)`;
+      const position = `translate(${Math.round(sx)}px, ${Math.round(sy)}px) translate(-50%, -100%)`;
+      if (plate.position !== position) {
+        plate.root.style.transform = position;
+        plate.position = position;
+      }
     }
 
     for (const [id, plate] of this.plates) {
