@@ -48,11 +48,17 @@ export const BREAK_MS = 5 * 60_000;
 export const EMOTES = ["👋", "☕", "💛", "✨"] as const;
 export type Emote = (typeof EMOTES)[number];
 
-/** Same seat IDs in both settings so switching never interrupts a session. */
-export const GROVE_SEATS: Seat[] = [109, 129, 149, 184, 211, 238, 265, 292].map((x, i) => ({
-  x,
-  y: i < 3 ? 169 : 174,
-  dir: "down",
-  stand: { x, y: 174 },
+export const PONDS = [160, 480];
+export const GROVE_BOUNDS = { minX: 29, maxX: 611, minY: 110, maxY: 374 };
+export function groveBlocked(x: number, y: number) {
+  return PONDS.some(cx => {
+    if (Math.abs(x - cx) <= 46 && y <= 252) return false;
+    return ((x - cx) / 107) ** 2 + ((y - 276) / 67) ** 2 < 1;
+  });
+}
+
+// Preserve indoor seat IDs when the room switches themes.
+export const GROVE_SEATS: Seat[] = [306, 334, ...PONDS.flatMap(x => [x - 31, x, x + 31])].map((x, i) => ({
+  x, y: i < 2 ? 136 : 260, dir: "down",
+  stand: { x, y: i < 2 ? 150 : 242 },
 }));
-export const GROVE_BOUNDS = { minX: 77, maxX: 310, minY: 169, maxY: 176 };

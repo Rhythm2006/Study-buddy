@@ -9,7 +9,7 @@ const palettes = {
 };
 export function layer(scene: Phaser.Scene, key: string, depth: number) {
   const texture = scene.textures.createCanvas(key, 320, 180)!;
-  scene.add.image(0, 0, key).setOrigin(0).setDepth(depth);
+  scene.add.image(0, 0, key).setOrigin(0).setScrollFactor(0).setDepth(depth);
   return texture;
 }
 export function brushes(c: CanvasRenderingContext2D) {

@@ -28,7 +28,7 @@ export const LOOKS: Look[] = [
 const FRAME_W = 16;
 const FRAME_H = 22;
 const DIR_ORDER: Dir[] = ["down", "left", "right", "up"];
-const FRAMES = 12;
+const FRAMES = 15;
 
 interface Ctx2D extends CanvasRenderingContext2D {}
 
@@ -157,6 +157,27 @@ export function characterSheet(lookIndex: number): HTMLCanvasElement {
       ctx.restore();
     }
   });
+  // Braced hands, bent knees and alternating dangling feet.
+  for (let pose = 0; pose < 3; pose++) {
+    ctx.save();
+    ctx.translate((12 + pose) * FRAME_W, 0);
+    drawFront(ctx, look, 0, false);
+    ctx.clearRect(0, 9, 16, 13);
+    rect(ctx, 4, 9, 8, 4, look.shirt);
+    rect(ctx, 4, 12, 8, 1, look.shirtShade);
+    rect(ctx, 3, 13, 10, 3, look.pants);
+    for (const left of [true, false]) {
+      const x = left ? 3 : 10;
+      const lift = pose === (left ? 1 : 2) ? 1 : 0;
+      rect(ctx, left ? 2 : 11, 9, 3, 3, look.shirt);
+      rect(ctx, left ? 1 : 13, 11, 2, 3, look.skinShade);
+      rect(ctx, left ? 0 : 13, 13, 3, 1, look.skin);
+      rect(ctx, x, 15, 3, 6 - lift, look.skinShade);
+      rect(ctx, x, 15, 3, 2, look.skin);
+      rect(ctx, x + (left ? -lift : lift), 20 - lift, 3, 2, look.skin);
+    }
+    ctx.restore();
+  }
   return canvas;
 }
 
