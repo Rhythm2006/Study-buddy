@@ -1,7 +1,7 @@
 import { grove, blossoms } from "./art/grove";
 import type Phaser from "phaser";
 import { climate, newHome, type Delivery } from "../../shared/home";
-import { GROVE_SEATS, SEATS } from "../../shared/layout";
+import { ROOM_GATE, GROVE_SEATS, SEATS } from "../../shared/layout";
 import type { Snapshot } from "../../shared/protocol";
 import { Corner } from "./corner";
 import { backdrop, brushes, layer, steam } from "./art/hearth";
@@ -157,11 +157,12 @@ export class Life {
 // A miniature lantern gate. The two panels slide apart as a walker approaches.
 function gate(c: CanvasRenderingContext2D, outside: boolean, x: number, y: number, t: number) {
   const { box, glow } = brushes(c);
-  const gx = outside ? 307 : 187,
-    gy = outside ? 174 : 70;
+  const gx = outside ? 307 : ROOM_GATE.x,
+    gy = outside ? 174 : ROOM_GATE.y;
   const open = Math.max(0, Math.min(1, (30 - Math.hypot(x - gx, y - gy)) / 17));
   c.save();
   c.translate(gx, gy);
+  if (!outside) c.scale(0.875, 1);
   glow(0, -12, 25, "#ff999939");
   box(-9, -24, 18, 24, "#15343c");
   box(-8, -22, 16, 20, outside ? "#794236" : "#387d70");

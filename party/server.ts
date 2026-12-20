@@ -4,7 +4,7 @@ import { petChoice } from "../shared/pets";
 import { servePdf, storePdf, deletePdf } from "./pdf";
 import { getServerByName, routePartykitRequest, Server } from "partyserver";
 import type { Connection } from "partyserver";
-import { groveBlocked, GROVE_SEATS, GROVE_BOUNDS, SEATS, WALK_BOUNDS, type Dir } from "../shared/layout";
+import { ROOM_GATE, groveBlocked, GROVE_SEATS, GROVE_BOUNDS, SEATS, WALK_BOUNDS, type Dir } from "../shared/layout";
 import type {
   ClientMsg,
   PlayerState,
@@ -181,7 +181,7 @@ export class StudyRoom extends Server<Env> {
     }
     if (outside) this.outside.add(p.id);
     else this.outside.delete(p.id);
-    Object.assign(p, { x: outside ? 278 : 187, y: outside ? 174 : 77, moving: false, dir: "down" });
+    Object.assign(p, { x: outside ? 278 : ROOM_GATE.x + 8, y: outside ? 174 : ROOM_GATE.y + 7, moving: false, dir: "down" });
   }
 
   onConnect(conn: Connection) {

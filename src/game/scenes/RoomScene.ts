@@ -1,6 +1,6 @@
 import { GamePanel } from "../games";
 import { groveImage } from "../art/grove";
-import { TRAIL, groveBlocked, GROVE_BOUNDS, GROVE_SEATS } from "../../../shared/layout";
+import { ROOM_GATE, TRAIL, groveBlocked, GROVE_BOUNDS, GROVE_SEATS } from "../../../shared/layout";
 
 import { Life } from "../life";
 import { Companion } from "../art/pets";
@@ -718,7 +718,7 @@ export class RoomScene extends Phaser.Scene {
   private nearGate() {
     return this.me.seat === null && (this.outside
       ? Math.abs(this.me.x - 307) < 9
-      : Math.hypot(this.me.x - 187, this.me.y - 70) < 16);
+      : Math.hypot(this.me.x - ROOM_GATE.x, this.me.y - ROOM_GATE.y) < 16);
   }
 
   private travel() {

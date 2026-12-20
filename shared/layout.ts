@@ -11,6 +11,7 @@ export interface Seat {
 
 export const ROOM_W = 320;
 export const ROOM_H = 180;
+export const ROOM_GATE = { x: 15, y: 68 } as const;
 
 export const WALK_BOUNDS = { minX: 10, maxX: 310, minY: 70, maxY: 174 };
 
