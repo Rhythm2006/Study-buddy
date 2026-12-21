@@ -1321,3 +1321,4 @@ body {
 .plate.by-chair .name { overflow: hidden; text-overflow: ellipsis; }
 .plate.by-chair .bubble.reading { padding: 0; background: none; border: 0; font-size: 12px; }
 .plate.by-chair .bubble.reading::after { display: none; }
+#lobby dialog button.delete-room{color:#ffb2b2;border-color:#b15f69;margin:12px 10px 0 0}

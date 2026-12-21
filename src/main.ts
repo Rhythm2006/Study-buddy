@@ -118,6 +118,12 @@ async function manage(room: Room, action = "manage", uid = "") {
         await manage(room, m.blocked ? "restore" : "block", m.uid);
     });
   }
+  button(d,"Delete room",async()=>{
+    if(!confirm('Permanently delete “'+room.title+'”? Everyone will be disconnected. The room, its shared books and notes will be deleted. This cannot be undone.')) return;
+    await api("delete",{code:room.code});
+    d.close();
+    await start(false);
+  },"delete-room");
   button(
     d,
     "Done",

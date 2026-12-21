@@ -7,7 +7,7 @@ import { cast, items, frame, defaultItem } from "./night/sprites";
 import { beatLab } from "./night/lab";
 import { route } from "./night/walk";
 import { Radio, records } from "./night/radio";
-import { lounge, terrace, nightBlocked, nearPhone, nearDeck, tapeSeat } from "../shared/night";
+import { lounge, terrace, nightBlocked, nearLift, nearPhone, nearDeck, tapeSeat } from "../shared/night";
 import type { PlayerState, Snapshot } from "../shared/protocol";
 import "./night/style.css";
 
@@ -37,8 +37,9 @@ export function enter(room: string, name: string, invite: boolean) {
     <div class="brand"><i></i><strong>SIDE B</strong><small>TOKYO　199X</small></div>
     <button id="venue">Connecting…</button><button id="listen">♫ Sound off</button>
     <button id="identity">Wardrobe</button><button id="share">Invite</button><a href="/">Lobby</a></header>
+  <button id="clock" class="panel focus"><span class="mode"></span><span class="clock">25:00</span><span class="hint"></span></button>
   <footer><div id="guide" role="status"></div>
-  <nav><button id="clock">Focus</button><button id="sit">Sit · E</button>
+  <nav><button id="sit">Sit · E</button>
     <button id="local" hidden>My PDF</button><button id="goals">Goals</button><button id="books">Library</button>
     <button id="sayHi">Chat ↵</button><button id="lab">Beat Lab</button><button id="synth">Keys</button>
     <button id="item">Camera</button><button id="action">Toast</button>
@@ -284,6 +285,7 @@ export function enter(room: string, name: string, invite: boolean) {
   get("sit").onclick = () => {
     if (!me) return;
     stop();
+    if (me.seat === null && nearLift(me.x, me.y, roof)) return get("lift").click();
     if (me.seat !== null) net.send({ t: "stand" });
     else {
       const seat = nearest();
@@ -536,7 +538,7 @@ export function enter(room: string, name: string, invite: boolean) {
       if (len) {
         p.dir = Math.abs(x) > Math.abs(y) ? (x > 0 ? "right" : "left") : y > 0 ? "down" : "up";
         const nx = Math.min(310, Math.max(10, p.x + (x * dt) / len)),
-          ny = Math.min(174, Math.max(104, p.y + (y * dt) / len));
+          ny = Math.min(174, Math.max(roof ? 78 : 92, p.y + (y * dt) / len));
         const old = p.x,
           oldY = p.y;
         if (!nightBlocked(nx, p.y, roof)) p.x = nx;
@@ -565,7 +567,19 @@ export function enter(room: string, name: string, invite: boolean) {
     if (t - info > 180) {
       info = t;
       for (const [id, m] of chat) if (m.end < now) chat.delete(id);
-      get("clock").textContent = state.timer.mode + " " + clockText(state.timer, sync);
+      const timer = state.timer,
+        clock = get("clock");
+      clock.className = "panel " + timer.mode + (timer.paused ? " paused" : "");
+      clock.querySelector(".mode")!.textContent = timer.paused ? "Paused" : timer.mode;
+      clock.querySelector(".clock")!.textContent = clockText(timer, sync).padStart(5, "0");
+      clock.querySelector(".hint")!.textContent = timer.paused
+        ? "Sit down to continue"
+        : timer.running
+          ? "Session in progress"
+          : "Start session";
+      const lift = p.seat === null && nearLift(p.x, p.y, roof);
+      get("sit").textContent =
+        p.seat !== null ? "Stand · E" : lift ? (roof ? "Lounge · E" : "Rooftop · E") : "Sit · E";
       const phoneHere = roof && nearPhone(p.x, p.y);
       get("action").textContent = onTape()
         ? "Tape Share"
@@ -577,15 +591,19 @@ export function enter(room: string, name: string, invite: boolean) {
       get("guide").textContent =
         until > now
           ? message
-          : onTape()
-            ? "Tape Share  /  Choose a track for the pool and sofa"
-            : p.seat !== null && !roof
-              ? "P  /  Read a private PDF     ·     G  /  Study goals"
-              : atDeck()
-                ? "M  /  Change the room record     ·     L  /  Beat Lab"
-                : roof
-                  ? "Tap the pool edge to sit   ·   Tap the payphone to message the lounge"
-                  : "WASD or tap to walk   ·   E to sit   ·   Enter to chat";
+          : lift
+            ? roof
+              ? "E  ·  Return to the lounge"
+              : "E  ·  Take the lift to the rooftop"
+            : onTape()
+              ? "Tape Share  /  Choose a track for the pool and sofa"
+              : p.seat !== null && !roof
+                ? "P  /  Read a private PDF     ·     G  /  Study goals"
+                : atDeck()
+                  ? "M  /  Change the room record     ·     L  /  Beat Lab"
+                  : roof
+                    ? "Tap the pool edge to sit   ·   Tap the payphone to message the lounge"
+                    : "WASD or tap to walk   ·   E to sit   ·   Enter to chat";
     }
     if (!reader.isOpen) draw(state, roof, now, chat, offset);
   }

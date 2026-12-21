@@ -84,25 +84,28 @@ export class Directory extends DurableObject<{ Main: DurableObjectNamespace<Stud
     this.rows("DELETE FROM limits WHERE until<=?", now);
     // Check the actual room before expiring, even after an interrupted presence update.
     const due = this.rows(
-      "SELECT * FROM rooms WHERE deleting=1 OR seen<=? ORDER BY deleting DESC,seen LIMIT 1",
+      "SELECT * FROM rooms WHERE deleting>0 OR seen<=? ORDER BY deleting DESC,seen LIMIT 1",
       now - 7 * DAY,
     )[0];
     if (due) {
       await this.ctx.storage.setAlarm(now + 60000);
       const stub = await getServerByName(this.env.Main, due.code);
+      if (due.deleting===2) {
+        await stub.closeRoom();
+      }
       const active = await stub.occupancy();
       if (active) this.presence(due.code, active, {});
       else {
         this.rows(
-          "UPDATE rooms SET deleting=1 WHERE code=? AND seen=? AND online=? ",
+          "UPDATE rooms SET deleting=1 WHERE code=? AND seen=? AND online=? AND deleting=0 ",
           due.code,
           due.seen,
           due.online,
         );
-        if (this.rows("SELECT code FROM rooms WHERE code=? AND deleting=1", due.code).length) {
+        if (this.rows("SELECT code FROM rooms WHERE code=? AND deleting>0", due.code).length) {
           const result = await stub.purgeBatch();
           if (result === "busy")
-            this.rows("UPDATE rooms SET deleting=0,seen=? WHERE code=?", Date.now(), due.code);
+            this.rows("UPDATE rooms SET deleting=0,seen=? WHERE code=? AND deleting=1", Date.now(), due.code);
           if (result === "done") {
             this.rows("DELETE FROM members WHERE code=?", due.code);
             this.rows("DELETE FROM rooms WHERE code=?", due.code);
@@ -110,7 +113,7 @@ export class Directory extends DurableObject<{ Main: DurableObjectNamespace<Stud
         }
       }
     }
-    const next = this.rows("SELECT MIN(seen) AS first FROM rooms")[0].first;
+    const next = this.rows("SELECT MIN(CASE WHEN deleting>0 THEN 0 ELSE seen END) AS first FROM rooms")[0].first;
     if (next != null) await this.ctx.storage.setAlarm(Math.max(Date.now() + 10000, next + 7 * DAY));
     else if (this.rows("SELECT 1 FROM sessions LIMIT 1").length) await this.ctx.storage.setAlarm(now + DAY);
   }
@@ -170,7 +173,7 @@ export class Directory extends DurableObject<{ Main: DurableObjectNamespace<Stud
     if (action === "create") {
       const title = String(b.title ?? "").trim();
       if (!title || title.length > 48) return fail("Choose a room name up to 48 characters.");
-      if (this.rows("SELECT COUNT(*) AS n FROM rooms WHERE owner=?", uid)[0].n >= 10)
+      if (this.rows("SELECT COUNT(*) AS n FROM rooms WHERE owner=? AND deleting=0", uid)[0].n >= 10)
         return fail("You already own ten rooms.");
       code = token().slice(0, 12).toUpperCase();
       this.rows(
@@ -217,6 +220,14 @@ export class Directory extends DurableObject<{ Main: DurableObjectNamespace<Stud
       });
     }
     if (room.owner !== uid) return fail("Only the owner can manage this room.", 403);
+    if (action === "delete") {
+      // Hide immediately and persist the cleanup job before contacting the room.
+      this.rows("UPDATE rooms SET deleting=2 WHERE code=? AND owner=?",code,uid);
+      await this.schedule();
+      const stub=await getServerByName(this.env.Main,code);
+      await stub.closeRoom();
+      return reply({deleted:true});
+    }
     if (action === "rotate") this.rows("UPDATE rooms SET invite=? WHERE code=?", token(), code);
     else if (action === "block" || action === "restore") {
       const target = String(b.uid);

@@ -47,3 +47,14 @@ test("Beat Lab applies individual pad edits without replacing another player's r
   for (const i of [48, -1, 1.5, "3", null]) assert.equal(togglePad(rows, i), false);
   assert.deepEqual(rows, [32768, 1, 32768]);
 });
+
+import { nearLift } from "../shared/night.ts";
+test("E reaches either lift from the doorway and leaves seating controls free", () => {
+  for (const roof of [false, true]) {
+    const { x, y } = arrival(roof);
+    assert.ok(nearLift(x, y, roof));
+    for (const { stand } of roof ? terrace : lounge) {
+      assert.ok(!nearLift(stand.x, stand.y, roof));
+    }
+  }
+});

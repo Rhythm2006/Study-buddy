@@ -76,3 +76,20 @@ test("world is fixed by the room creator for all guests", async () => {
     assert.equal(joined.world, world);
   }
 });
+
+test("only the owner can delete a room and old invites stop working", async () => {
+  const owner = account(), guest = account();
+  await owner.api("signup", owner);
+  await guest.api("signup", guest);
+  for (const world of ["night", "sakura"]) {
+    const { code } = await owner.api("create", { title: "Delete test", world });
+    const { invite } = await owner.api("manage", { code });
+    await guest.api("join", { code, invite });
+    await guest.api("delete", { code }, 403);
+    await owner.api("delete", { code });
+    for (const user of [owner, guest]) {
+      assert.ok(!(await user.api("home")).rooms.some(r => r.code === code));
+      await user.api("join", { code, invite }, 404);
+    }
+  }
+});

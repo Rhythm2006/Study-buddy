@@ -27,11 +27,19 @@ export const nearDeck = (x: number, y: number, roof: boolean) =>
   Math.hypot(x - 265, y - (roof ? 117 : 111)) < 36 || (!roof && Math.hypot(x - 43, y - 126) < 35);
 export const nearPhone = (x: number, y: number) => Math.hypot(x - 190, y - 116) < 27;
 export const arrival = (roof: boolean) => (roof ? { x: 22, y: 130 } : { x: 297, y: 123 });
+export function nearLift(x: number, y: number, roof: boolean) {
+  const door = arrival(roof);
+  return Math.hypot(x - door.x, y - door.y) <= 23 || (roof ? x < 36 && y <= 130 : x > 292 && y <= 124);
+}
 export function nightBlocked(x: number, y: number, roof: boolean) {
-  if (x < 10 || x > 310 || y > 174 || y < (roof ? 119 : 104)) return true;
+  if (x < 10 || x > 310 || y > 174 || y < (roof ? 78 : 92)) return true;
   if (roof)
     return (
       (x < 55 && y < 123) ||
+      (x > 81 && x < 148 && y >= 103 && y <= 121) ||
+      (x > 152 && x < 171 && y > 103 && y < 119) ||
+      (x > 181 && x < 199 && y > 102 && y < 119) ||
+      (x > 223 && x < 309 && y > 95 && y < 120) ||
       (x > 31 && x < 113 && y > 143 && y < 168) ||
       (x > 179 && y >= 144 + Math.max(0, 234 - x) ** 2 / 125)
     );

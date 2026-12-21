@@ -231,6 +231,11 @@ export class StudyRoom extends Server<Env> {
     this.ctx.waitUntil(this.directory.presence(this.name,this.activeUsers.size,totals));
   }
   occupancy(){return this.players.size}
+  private closing=false;
+  async closeRoom(){
+    this.closing=true;
+    for(const conn of this.getConnections()) conn.close(4003,"Room deleted");
+  }
   private purged=false;
   async hasLegacy(){
     if(this.purged)return false;
@@ -256,7 +261,7 @@ export class StudyRoom extends Server<Env> {
   async onConnect(conn: Connection, {request}: {request:Request}) {
     const key=request.headers.get("x-session")??"";
     const user=await this.directory.authorize(key,this.name);
-    if(!user||this.purged){conn.close(4003,"Access denied");return}
+    if(!user||this.closing||this.purged){conn.close(4003,"Access denied");return}
     // Claim the account synchronously after authorization, across both areas.
     if(conn.readyState !== WebSocket.OPEN)return;
     if(this.activeUsers.has(user.id)){
@@ -292,7 +297,7 @@ export class StudyRoom extends Server<Env> {
   }
 
   onMessage(sender: Connection, raw: string | ArrayBuffer) {
-    if (typeof raw !== "string") return;
+    if (this.closing || typeof raw !== "string") return;
     let msg: ClientMsg;
     try {
       msg = JSON.parse(raw) as ClientMsg;
@@ -438,7 +443,7 @@ export class StudyRoom extends Server<Env> {
           Number.isFinite(msg.y) &&
           DIRS.includes(msg.dir)
         ) {
-          const bounds = this.night?{...WALK_BOUNDS,minY:104}:outside ? GROVE_BOUNDS : WALK_BOUNDS;
+          const bounds = this.night?{...WALK_BOUNDS,minY:outside?78:92}:outside ? GROVE_BOUNDS : WALK_BOUNDS;
           const x = clamp(msg.x, bounds.minX, bounds.maxX);
           const y = clamp(msg.y, bounds.minY, bounds.maxY);
           if (this.night ? nightBlocked(x,y,outside) : outside && groveBlocked(x, y)) return;

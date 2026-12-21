@@ -9,7 +9,7 @@ timers, presence, seating and proximity chat.
 
 Choose SIDE B in the world selector. Existing night rooms keep their IDs, access
 rules and books. The listening lounge and rooftop share a clock and a record.
-Use the lift to switch floors. Move with WASD, arrows or a tap. On narrow screens
+Press E near the lift or tap it to switch floors. Move with WASD, arrows or a tap. On narrow screens
 you can swipe across the scene. Click a seat to walk over or press E nearby.
 
 - The lounge has five desk chairs and three sofa seats. Press P while seated
@@ -29,7 +29,7 @@ you can swipe across the scene. Click a seat to walk over or press E nearby.
   download the scene as a PNG, including visible chat. Headphones toggle sound,
   the cassette selects tapes and the rose sends a reaction.
 
-SIDE B uses Canvas 2D, two generated WebP backgrounds and cached pixel sprites.
+SIDE B uses Canvas 2D, hand-drawn 320×180 scenery and Sakura’s 16×22 sprite frames.
 Sakura uses Phaser 3. The room directory adds a world column on first use.
 Run `python3 tests/side_b.py` against a disposable local Wrangler instance with
 the same dependencies and LOBBY_PORT setting as `tests/movement.py`.

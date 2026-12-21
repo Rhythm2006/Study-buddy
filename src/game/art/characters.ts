@@ -1,4 +1,4 @@
-import Phaser from "phaser";
+import type Phaser from "phaser";
 import type { Dir } from "../../../shared/layout";
 
 export interface Look {
@@ -129,8 +129,8 @@ function drawLeft(ctx: Ctx2D, l: Look, step: number) {
 }
 
 /** the walk and seated poses for a look, drawn to an offscreen canvas */
-export function characterSheet(lookIndex: number): HTMLCanvasElement {
-  const look = LOOKS[((lookIndex % LOOKS.length) + LOOKS.length) % LOOKS.length];
+export function characterSheet(lookIndex: number, palette?: Look): HTMLCanvasElement {
+  const look = palette ?? LOOKS[((lookIndex % LOOKS.length) + LOOKS.length) % LOOKS.length];
   const canvas = document.createElement("canvas");
   canvas.width = FRAME_W * FRAMES;
   canvas.height = FRAME_H;
