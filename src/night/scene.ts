@@ -1,4 +1,5 @@
-import { scenery, tools } from "./art";
+import { beatStep } from "./radio";
+import { scenery, tools, beacons, panes } from "./art";
 import type { Snapshot, TimerState } from "../../shared/protocol";
 import { byPool, tapeSeat } from "../../shared/night";
 import { reducedMotion } from "../game/motion";
@@ -31,27 +32,63 @@ export function studio(canvas: HTMLCanvasElement) {
     const t = reducedMotion() ? 0 : (now + offset) / 1000;
     const plate = floors[Number(out)];
     ctx.drawImage(plate, 0, 0);
-    for (const x of [96, 216])
-      if (Math.cos(t * 3 + x) > 0) {
-        const y = x === 96 ? 23 : 10;
-        r(x, y, 2, 2, "#ff476d");
-        g(x, y, 6, "#ff27478a");
+    function sparkle(x: number, y: number, color: string) {
+      r(x - 1, y, 3, 1, color);
+      r(x, y - 1, 1, 3, color);
+      r(x, y, 1, 1, "#ffffff");
+    }
+    for (const [x, y] of beacons) {
+      const on = Math.sin(t * 2 + x) > -0.2;
+      r(x, y, 1, 1, on ? "#ff86a2" : "#bc0e48");
+      if (on) g(x, y, 4, "#ff1648bb");
+    }
+    for (const [x, y] of [
+      [36, 17],
+      [64, 24],
+      [91, 18],
+      [113, 13],
+      [150, 20],
+      [174, 35],
+      [230, 26],
+      [272, 15],
+    ]) {
+      if (Math.sin(x + t * 1.8) > 0.18) sparkle(x, y, "#71a4ff");
+      else r(x, y, 1, 1, "#abbcff");
+    }
+    const streak = t % 31;
+    if (streak > 16 && streak < 17.4)
+      for (let j = 0; j < 12; j++) {
+        const x = Math.round(245 - 86 * (streak - 16)) + j;
+        if (out || panes.some((start) => x > start + 1 && x < start + 44))
+          r(x, 11 + (245 - x) * 0.16, 1, 1, j < 3 ? "#fafaff" : "#749cff99");
       }
-    for (let i = 0; i < 19; i++)
-      if ((i * 0.43 + t * 0.5) % 3 < 0.4) {
-        const x = 33 + ((i * 53) % 257),
-          y = 10 + ((i * 11) % 50);
-        if (!out && (x % 40 < 4 || x % 40 > 37)) continue;
-        r(x - 1, y, 3, 1, "#cac3ef");
-        r(x, y - 1, 1, 3, "#e8defb");
-      }
-    for (let i = 0; i < 8; i++)
-      r(255 + i * 2, out ? 110 : 103, 1, -2 - Math.round(Math.sin(i + Math.floor(t * 8)) * 2), "#ff4268");
+    const sixteenth = beatStep(t * 1000, s.track ?? 0);
+    const deck = out ? 117 : 110;
+    for (let i = 0; i < 10; i++) {
+      const hit = s.pattern?.some((row) => row & (1 << ((sixteenth - i + 16) % 16)));
+      const height = 1 + (hit ? 3 : 0) + Math.floor(1.8 + 1.7 * Math.sin(i + sixteenth));
+      r(253 + i * 2, deck - 4, 1, -height, "#ff2355");
+    }
+    for (const x of [250, 276]) {
+      const angle = Math.floor(t * 10) * 0.45;
+      r(x + 5 * Math.cos(angle), deck - 15 + Math.sin(angle), 2, 1, "#ffcccc");
+    }
+    const ashX = out ? 82 : 90,
+      ashY = out ? 146 : 101;
+    for (let i = 0; i < 15; i++) {
+      const age = (i + t * 4) % 15;
+      r(ashX + Math.sin(age * 0.56 + t) * age * 0.15, ashY - age, 1, 1, age < 9 ? "#ded0f590" : "#ccccff55");
+    }
+    if (Math.sin(t * 1.5) > 0.65) sparkle(ashX - 16, ashY - 3, "#ffd19d");
     if (out) {
-      for (let i = 0; i < 34; i++)
-        r(205 + ((i * 57) % 109) + Math.sin(t + i) * 2, 155 + ((i * 7) % 24), 2 + (i % 5), 1, "#66b2d275");
+      for (let i = 0; i < 60; i++) {
+        const x = 205 + ((i * 57) % 109) + Math.sin(t + i) * 2,
+          y = 155 + ((i * 7) % 24);
+        r(x, y, 2 + (i % 5), 1, "#4baaff88");
+        if (i % 9 === 0 && Math.sin(t * 2 + i) > 0.86) sparkle(x, y, "#65eaff");
+      }
     } else if (s.timer.running || s.timer.paused) {
-      r(16, 81, 22, 23, "#141125");
+      r(16, 84, 21, 21, "#090920");
       // Each digit describes a row of three pixels on the CRT.
       const digits = [
         "75557",
@@ -73,7 +110,7 @@ export function studio(canvas: HTMLCanvasElement) {
           for (let x = 0; x < 3; x++)
             if (Number(glyph[y]) & (4 >> x)) r(18 + i * 4 + x, 90 + y, 1, 1, "#ffdab6");
       }
-    } else r(16, 81 + (Math.floor(t * 8) % 23), 22, 1, "#9191cb55");
+    } else r(16, 84 + (Math.floor(t * 10) % 21), 21, 1, "#9191cb66");
     for (const id of prev.keys()) if (!s.roster[id]) prev.delete(id);
     const players = [...s.players].sort((a, b) => a.y - b.y);
     for (const p of players) {
@@ -105,7 +142,7 @@ export function studio(canvas: HTMLCanvasElement) {
       const pic = frame(p.look, tape ? 1 : p.mug, p.dir, pose, step);
       ctx.drawImage(pic, x - 8, y - 22);
       if (desk && p.seat !== 0 && p.seat !== 4) ctx.drawImage(plate, x - 8, 132, 16, 9, x - 8, 132, 16, 9);
-      if (tape) {
+      if (tape && (p.seat === 0 || p.seat === 5 || !s.seats[p.seat! - 1])) {
         r(x + 8, y - 10, 4, 3, "#ed4467");
         r(x + 9, y - 9, 2, 1, "#ffdca6");
       }
