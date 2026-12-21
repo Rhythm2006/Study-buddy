@@ -1,13 +1,27 @@
 # cozy study
 
-A tiny pixel-art room where you can pull up a chair, start a shared pomodoro
-with whoever is around, and get some work done together — no chat, no feed,
-just a warm lamp, rain on the window, and other people quietly focusing.
+Study Buddy has two multiplayer worlds. Choose a world when creating a room.
+Existing rooms default to Sakura. Everyone who joins inherits the owner's choice.
+Both worlds use PartyServer on Cloudflare Workers and Durable Objects for shared
+timers, presence, seating and proximity chat.
 
-Built with **Phaser 3** (320×180 pixel canvas, integer-scaled) and
-**PartyServer** on **Cloudflare Workers + Durable Objects** (one stateful room
-object per URL). All art and sound are generated in code — there are no image
-or audio files.
+## After Hours
+
+The lounge and rooftop share a clock and a record selection. Click the elevator
+or use the floor button to switch areas. Walk with WASD, arrows or a tap.
+
+- Press E near a chair. At the lounge table, P opens a PDF on your device.
+- Press Space for timer controls, G for goals, B for the library and Enter to chat.
+- Enable sound, then walk to the lounge turntable or rooftop decks and press M.
+  The three original Web Audio loops use the room clock. Each listener controls
+  their own sound. Open Keys to play notes with other people on your floor.
+- Wardrobe changes your character and accessory on this device. Film camera
+  downloads the visible scene, including visible chat. Headphones toggle audio,
+  the journal opens goals and the rose sends a reaction.
+
+The After Hours client uses Canvas 2D with a generated background atlas,
+procedural character sprites and Web Audio. Sakura uses Phaser 3.
+The room directory adds a world column on first use.
 
 **Live:** https://cozy-study.cozy-study.workers.dev
 

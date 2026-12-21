@@ -63,3 +63,16 @@ test("private membership gates PDF access and identity, even with a valid code",
   assert.ok((await b.api("home")).rooms.some((r) => r.code === pub.code));
   await b.api("join", { code: pub.code });
 });
+
+test("world is fixed by the room creator for all guests", async () => {
+  const a = account(), b = account();
+  await a.api("signup", a);
+  await b.api("signup", b);
+  for (const world of ["night", "sakura"]) {
+    const { code } = await a.api("create", { title: world, mode: "public", world: world === "night" ? world : undefined });
+    const listed = (await b.api("home")).rooms.find(r => r.code === code);
+    assert.equal(listed.world, world);
+    const joined = await b.api("join", { code, world: world === "night" ? "sakura" : "night" });
+    assert.equal(joined.world, world);
+  }
+});

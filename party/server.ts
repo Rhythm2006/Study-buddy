@@ -1,3 +1,4 @@
+import { lounge, terrace, nightBlocked } from "../shared/night";
 import { invite, type Jam } from "../shared/jam";
 import { Directory, SESSION } from "./directory";
 export { Directory };
@@ -206,9 +207,12 @@ export class StudyRoom extends Server<Env> {
     if(this.games.leave(p.id)) this.sendGames();
     if (outside) this.outside.add(p.id);
     else this.outside.delete(p.id);
-    Object.assign(p, { x: outside ? 278 : ROOM_GATE.x + 8, y: outside ? 174 : ROOM_GATE.y + 7, moving: false, dir: "down" });
+    Object.assign(p, { x: this.night?24:outside ? 278 : ROOM_GATE.x + 8, y: this.night?114:outside ? 174 : ROOM_GATE.y + 7, moving: false, dir: "down" });
   }
 
+  private night=false;
+  private track=0;
+  private lastKey = new Map<string,number>();
   private activeUsers = new Set<string>();
   private accounts=new Map<string,{id:string,key:string}>();
   private seconds=new Map<string,number>();
@@ -256,6 +260,7 @@ export class StudyRoom extends Server<Env> {
       conn.close(4003,"Already in room");
       return;
     }
+    this.night=user.world==="night";
     this.activeUsers.add(user.id);
     this.accounts.set(conn.id,{id:user.id,key});
     this.players.set(conn.id, {
@@ -294,8 +299,26 @@ export class StudyRoom extends Server<Env> {
 
     const outside = this.outside.has(p.id);
     const seats = outside ? this.gardenSeats : this.seats;
-    const layout = outside ? GROVE_SEATS : SEATS;
+    const layout = this.night ? (outside ? terrace : lounge) : outside ? GROVE_SEATS : SEATS;
+    if(this.night && ["decorate","play","jam"].includes(msg.t))return;
     switch (msg.t) {
+      case "key": {
+        if (!this.night || !Number.isInteger(msg.note) || msg.note < 0 || msg.note > 7 ||
+            now - (this.lastKey.get(p.id) ?? 0) < 75) return;
+        this.lastKey.set(p.id, now);
+        const chord = JSON.stringify({ t:"key", note:msg.note });
+        for (const c of this.getConnections()) {
+          if (c.id !== p.id && this.players.has(c.id) && this.outside.has(c.id) === outside) c.send(chord);
+        }
+        return;
+      }
+      case "track":
+        if(this.night && Number.isInteger(msg.track) && msg.track>=0 && msg.track<3 &&
+          Math.hypot(p.x-(outside?284:77),p.y-105)<36){
+          this.track=msg.track;
+          this.needsSnapshot=true;
+        }
+        return;
       case "goal": {
         if(typeof msg.text!=="string" || typeof msg.done!=="boolean")return;
         const text=cleanText(msg.text,100);
@@ -343,7 +366,7 @@ export class StudyRoom extends Server<Env> {
           void this.ctx.storage.put("home", this.home);
         }
         p.look = Number.isFinite(msg.look) ? Math.abs(msg.look | 0) % 8 : p.look;
-        this.ctx.waitUntil(this.directory.profile(this.accounts.get(p.id)!.id,p.look,p.pet));
+        if(!this.night)this.ctx.waitUntil(this.directory.profile(this.accounts.get(p.id)!.id,p.look,p.pet));
         this.needsSnapshot = true;
         return;
       }
@@ -382,10 +405,10 @@ export class StudyRoom extends Server<Env> {
           Number.isFinite(msg.y) &&
           DIRS.includes(msg.dir)
         ) {
-          const bounds = outside ? GROVE_BOUNDS : WALK_BOUNDS;
+          const bounds = this.night?{...WALK_BOUNDS,minY:104}:outside ? GROVE_BOUNDS : WALK_BOUNDS;
           const x = clamp(msg.x, bounds.minX, bounds.maxX);
           const y = clamp(msg.y, bounds.minY, bounds.maxY);
-          if (outside && groveBlocked(x, y)) return;
+          if (this.night ? nightBlocked(x,y,outside) : outside && groveBlocked(x, y)) return;
           if (x === p.x && y === p.y && msg.dir === p.dir && !!msg.moving === p.moving) return;
           p.x = x;
           p.y = y;
@@ -399,7 +422,7 @@ export class StudyRoom extends Server<Env> {
       case "sit": {
         if (p.seat !== null) break;
         const seat = msg.seat | 0;
-        if (seat < 0 || seat >= seats.length) break;
+        if (seat < 0 || seat >= layout.length) break;
         if (seats[seat] !== null) break;
         seats[seat] = p.id;
         p.seat = seat;
@@ -459,6 +482,7 @@ export class StudyRoom extends Server<Env> {
     this.outside.delete(conn.id);
     if (this.games.leave(conn.id)) this.sendGames();
     this.lastChat.delete(conn.id);
+    this.lastKey.delete(conn.id);
     this.lastGift.delete(conn.id);
     this.players.delete(conn.id);
     this.goals.delete(conn.id);
@@ -576,6 +600,7 @@ export class StudyRoom extends Server<Env> {
       now: Date.now(),
       you,
       room: this.name,
+      track:this.night?this.track:undefined,
       goals:Object.fromEntries(this.goals),
       roster: Object.fromEntries([...this.players.values()].map(p => [p.id,p.name])),
       seatedCount: this.seats.filter(Boolean).length + this.gardenSeats.filter(Boolean).length,

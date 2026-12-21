@@ -40,6 +40,8 @@ export class Directory extends DurableObject<{ Main: DurableObjectNamespace<Stud
  CREATE INDEX IF NOT EXISTS by_user ON members(uid);
  CREATE INDEX IF NOT EXISTS by_seen ON rooms(seen);
  `);
+    if (!this.rows("PRAGMA table_info(rooms)").some(c => c.name === "world"))
+      this.rows("ALTER TABLE rooms ADD COLUMN world TEXT NOT NULL DEFAULT 'sakura'");
   }
   private rows(query: string, ...params: (string | number)[]) {
     return this.ctx.storage.sql.exec(query, ...params).toArray() as Record<string, any>[];
@@ -57,10 +59,11 @@ export class Directory extends DurableObject<{ Main: DurableObjectNamespace<Stud
   private membership(code: string, uid: string) {
     return this.rows("SELECT blocked FROM members WHERE code=? AND uid=?", code, uid)[0];
   }
-  authorize(key: string, code: string): { id: string; name: string } | null {
+  authorize(key: string, code: string): { id: string; name: string; world:string } | null {
     const u = this.user(key);
-    if (!u || !this.room(code) || this.membership(code, u.id)?.blocked !== 0) return null;
-    return { id: u.id, name: u.name };
+    const room=this.room(code);
+    if (!u || !room || this.membership(code, u.id)?.blocked !== 0) return null;
+    return { id: u.id, name: u.name, world:room.world };
   }
   profile(uid: string, look: number, pet: string) {
     if (Number.isInteger(look) && look >= 0 && look < 8)
@@ -153,7 +156,7 @@ export class Directory extends DurableObject<{ Main: DurableObjectNamespace<Stud
     const uid = user.id;
     if (action === "home") {
       const rooms = this.rows(
-        `SELECT r.code,title,mode,owner=? AS mine,CASE WHEN seen>? THEN online ELSE 0 END AS online,seen,
+        `SELECT r.code,title,mode,world,owner=? AS mine,CASE WHEN seen>? THEN online ELSE 0 END AS online,seen,
  CASE WHEN owner=? AND mode='private' THEN invite END AS invite
  FROM rooms r LEFT JOIN members m ON r.code=m.code AND m.uid=? WHERE deleting=0 AND (mode='public' OR m.blocked=0) AND COALESCE(m.blocked,0)=0 ORDER BY mine DESC,online DESC,seen DESC LIMIT 150`,
         uid,
@@ -171,13 +174,14 @@ export class Directory extends DurableObject<{ Main: DurableObjectNamespace<Stud
         return fail("You already own ten rooms.");
       code = token().slice(0, 12).toUpperCase();
       this.rows(
-        "INSERT INTO rooms VALUES(?,?,?,?,?,0,?,0)",
+        "INSERT INTO rooms VALUES(?,?,?,?,?,0,?,0,?)",
         code,
         title,
         uid,
         b.mode === "public" ? "public" : "private",
         token(),
         now,
+        b.world === "night" ? "night" : "sakura",
       );
       this.rows("INSERT INTO members VALUES(?,?,0)", code, uid);
       await this.schedule();
@@ -189,7 +193,7 @@ export class Directory extends DurableObject<{ Main: DurableObjectNamespace<Stud
       const stub = await getServerByName(this.env.Main, code);
       if (await stub.hasLegacy()) {
         this.rows(
-          "INSERT OR IGNORE INTO rooms VALUES(?,?,?, 'legacy','',0,?,0)",
+          "INSERT OR IGNORE INTO rooms VALUES(?,?,?, 'legacy','',0,?,0,'sakura')",
           code,
           "Study room " + code,
           "",
@@ -208,6 +212,7 @@ export class Directory extends DurableObject<{ Main: DurableObjectNamespace<Stud
       return reply({
         code,
         invite: room.owner === uid && room.mode === "private" ? room.invite : null,
+        world: room.world,
         privateGuest: room.mode === "private" && room.owner !== uid,
       });
     }
