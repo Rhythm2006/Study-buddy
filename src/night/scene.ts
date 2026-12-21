@@ -1,315 +1,293 @@
-import type { PlayerState, Snapshot } from "../../shared/protocol";
-import { lounge, terrace } from "../../shared/night";
-import atlas from "../assets/night.png";
+import type { PlayerState, Snapshot, TimerState } from "../../shared/protocol";
+import { byPool, tapeSeat } from "../../shared/night";
+import lounge from "../assets/lounge.webp";
+import terrace from "../assets/roof.webp";
 import { reducedMotion } from "../game/motion";
+import { frame } from "./sprites";
 
-export const cast = [
-  "Mina · vocalist",
-  "Leon · pianist",
-  "Kit · DJ",
-  "Iris · writer",
-  "Ray · photographer",
-  "Faye · designer",
-  "Sam · projectionist",
-  "Linh · bassist",
-];
-export const items = ["Film camera", "Headphones", "Pocket journal", "Red rose"];
-const coats = ["#167368", "#f8dcac", "#34293b", "#b43436", "#ad7041", "#d49798", "#304978", "#682343"];
-const hair = ["#211426", "#211821", "#181420", "#6b2d21", "#211a24", "#1c1525", "#40303a", "#9e532b"];
-const skin = ["#f3b48d", "#cf8f68", "#ae6949", "#ffd1a1", "#9d593f", "#ffc791", "#e09a6c", "#da9058"];
-const bg = new Image();
-bg.src = atlas;
+export function clockText(timer: TimerState, now: number) {
+  const sec = Math.ceil(Math.max(0, timer.running ? timer.endsAt - now : timer.remaining) / 1000);
+  return Math.floor(sec / 60) + ":" + String(sec % 60).padStart(2, "0");
+}
+
+function background(src: string) {
+  const plate = document.createElement("canvas"),
+    image = new Image();
+  image.onload = () => {
+    plate.width = 1280;
+    plate.height = 720;
+    plate.getContext("2d")!.drawImage(image, 0, 0, 1280, 720);
+  };
+  image.src = src;
+  return plate;
+}
+
 export function studio(canvas: HTMLCanvasElement) {
   canvas.width = 1280;
   canvas.height = 720;
-  const c = canvas.getContext("2d")!;
+  const c = canvas.getContext("2d", { alpha: false })!;
   c.scale(4, 4);
-  const rect = (x: number, y: number, w: number, h: number, color: string) => {
+  c.imageSmoothingEnabled = false;
+  const room = background(lounge),
+    roof = background(terrace);
+  const box = (x: number, y: number, w: number, h: number, color: string) => {
     c.fillStyle = color;
-    c.fillRect(x, y, w, h);
+    c.fillRect(Math.round(x * 4) / 4, Math.round(y * 4) / 4, w, h);
   };
-  const oval = (x: number, y: number, w: number, h: number, color: string) => {
-    c.fillStyle = color;
-    c.beginPath();
-    c.ellipse(x, y, w, h, 0, 0, Math.PI * 2);
-    c.fill();
+  const sparkle = (x: number, y: number, r: number, color: string) => {
+    box(x - r, y, 2 * r + 0.5, 0.5, color);
+    box(x, y - r, 0.5, 2 * r + 0.5, color);
+    box(x - 0.25, y - 0.25, 1, 1, "#ffffff");
   };
-  const light = (x: number, y: number, r: number, color: string) => {
-    const g = c.createRadialGradient(x, y, 0, x, y, r);
-    g.addColorStop(0, color);
-    g.addColorStop(1, "transparent");
-    c.fillStyle = g;
-    c.fillRect(x - r, y - r, r * 2, r * 2);
-  };
-  const text = (v: string, x: number, y: number, size = 3.4, color = "#ffedc9") => {
-    c.fillStyle = color;
-    c.font = "500 " + size + "px system-ui";
-    c.textAlign = "center";
-    c.fillText(v, x, y, 102);
-  };
-  const gold = "#e1a456",
-    black = "#19101c";
-  function chair(x: number, y: number, front: boolean) {
-    const top = y - (front ? 6 : 13);
-    oval(x, y + 2, 10, 2, "#09030bc0");
-    for (const dx of [-7, 5]) {
-      rect(x + dx, y - 5, 1.5, 7, black);
-      rect(x + dx, y + 1, 1.5, 1, gold);
-    }
-    oval(x, y - 4, 8, 3, "#381022");
-    oval(x, y - 5, 8, 2, "#a53845");
-    c.beginPath();
-    c.roundRect(x - 8, top, 16, 9, 2.5);
-    const velvet = c.createLinearGradient(x - 8, top, x + 8, top);
-    velvet.addColorStop(0, "#441423");
-    velvet.addColorStop(0.5, "#a7344b");
-    velvet.addColorStop(1, "#4d1021");
-    c.fillStyle = velvet;
-    c.fill();
-    c.lineWidth = 0.55;
-    c.strokeStyle = "#d19356";
-    c.stroke();
-    for (let i = -5; i <= 5; i += 2.5) {
-      rect(x + i, top + 1, 0.45, 7, "#43092177");
-      oval(x + i, top + 4, 0.4, 0.46, "#f4b375");
-    }
-  }
-  function glass(x: number, y: number) {
-    oval(x, y, 2, 0.45, "#ffdfbda8");
-    rect(x - 0.25, y - 4, 0.5, 4, "#ffe4da");
-    c.beginPath();
-    c.moveTo(x - 3.2, y - 7);
-    c.lineTo(x, y - 3);
-    c.lineTo(x + 3.2, y - 7);
-    c.closePath();
-    c.fillStyle = "#e99880be";
-    c.fill();
-    c.lineWidth = 0.35;
-    c.strokeStyle = "#fff6df";
-    c.stroke();
-    oval(x + 1, y - 6, 0.8, 0.65, "#b0b650");
-    light(x - 3, y - 7, 3, "#ffedbe99");
-  }
-  function person(p: PlayerState, t: number) {
-    const l = p.look,
-      coat = coats[l],
-      h = hair[l],
-      skinTone = skin[l],
-      sit = p.seat !== null,
-      back = p.dir === "up",
-      side = p.dir === "left" || p.dir === "right";
-    const dance = p.emote === "🎶" && !sit,
-      swing = dance ? Math.sin(t * 7) : 0;
-    const step = p.moving ? Math.round(Math.sin(t * 12) * 2) : 0;
-    c.save();
-    c.translate(Math.round(p.x * 2) / 2, Math.round(p.y * 2) / 2);
-    oval(0, 0, 8, 1.6, "#08061388");
-    if (p.dir === "left") c.scale(-1, 1);
-    if (sit) {
-      c.translate(0, back ? 9 : 6);
-      c.scale(1, 0.92);
-    }
-    c.rotate(swing * 0.14);
-    for (const sign of [-1, 1]) {
-      const k = sign * 2;
-      if (sit) {
-        rect(k - 1, -12, 3.5, 5, "#312332");
-        rect(k - 1, -8, 3, 3, black);
-        rect(k - 1, -5, 3, 0.6, gold);
-        continue;
-      }
-      rect(k - 1, -12, 3, 11 + step * sign, black);
-      rect(k - 1, -2 + step * sign, 4, 2, "#382030");
-      rect(k - 1, -1 + step * sign, 4, 0.5, gold);
-    }
-    c.translate(0, Math.abs(step) * -0.45 + Math.abs(swing) * -2);
-    rect(-4, -21, 8, 11, coat);
-    rect(-4, -20, 1, 10, "#ffffff38");
-    rect(-4, -12, 8, 1, black);
-    rect(0, -12, 1, 1, gold);
-    if (l === 0 || l === 5 || l === 7) rect(-5, -11, 10, 5, coat);
-    if (!back) {
-      rect(-1, -21, 3, 4, skinTone);
-      rect(0, -17, 1, 4, black);
-      rect(0, -16, 1, 1, gold);
-    }
-    for (const sign of [-1, 1]) {
-      c.save();
-      c.translate(sign * 4, -20);
-      c.rotate(sign * (dance ? 1.9 + swing * 0.6 : sit ? 0.6 : 0.12 + step * 0.15));
-      rect(-1, 0, 2.5, 8, coat);
-      rect(-1, 8, 2.5, 2, skinTone);
-      c.restore();
-    }
-    rect(-4, -29, 9, 8, h);
-    rect(-3, -30, 7, 1, h);
-    if ([0, 2, 3, 5, 7].includes(l)) rect(-5, -27, 10, l === 0 ? 7 : 10, h);
-    if (l === 2 || l === 5) oval(-2, -30, 3, 2.5, h);
-    if (!back) {
-      const x = side ? 0 : -3;
-      rect(x, -27, side ? 5 : 7, 6, skinTone);
-      rect(x, -27, 3, 1, h);
-      rect(x, -26, 1, 1, h);
-      if (Math.floor(t * 6 + l) % 28 !== 1) {
-        rect(3, -25, 0.8, 1, black);
-        if (!side) rect(-2, -25, 0.8, 1, black);
-      }
-      rect(side ? 3 : 0, -22.5, 1.5, 0.5, "#9c3941");
-      if (l === 3 || l === 6) rect(-3, -25, 8, 1.6, "#231527be");
-      rect(-4, -23, 1, 2, gold);
-    }
-    rect(-3, -29, 0.7, 3, "#ea966a70");
-    rect(-2, -30, 4, 0.45, "#ffc68c70");
-    rect(-4, -26, 0.6, 4, "#d67c4877");
-    rect(3, -20, 1, 9, "#28081a42");
-    if (back) {
-      rect(-3, -23, 7, 2, "#12091a88");
-      rect(-3, -20, 6, 0.55, "#f6b48977");
-    } else {
-      rect(-2, -21, 4, 0.8, "#8b4128");
-      rect(1, -23.5, 1, 0.45, "#b75348");
-    }
-    if (p.mug === 1) {
-      rect(-5, -26, 2, 4, "#eabb67");
-      rect(4, -26, 2, 4, gold);
-      rect(-4, -30, 8, 1, gold);
-    }
-    if (p.mug === 0 && !back) {
-      rect(-3, -16, 7, 4, black);
-      rect(-2, -17, 2, 1, gold);
-      oval(1, -14, 1.5, 1.5, "#9eb2c1");
-      oval(1, -14, 1, 1, black);
-    }
-    if (p.mug === 2) {
-      rect(3, -15, 4, 5, "#fad49c");
-      rect(3, -15, 1, 5, "#af5733");
-    }
-    if (p.mug === 3) {
-      rect(5, -16, 1, 6, "#679b66");
-      oval(5, -17, 2, 2, "#ff3351");
-    }
-    c.restore();
-  }
-  return (s: Snapshot, roof: boolean, ms: number, chat: Map<string, { text: string; end: number }>) => {
-    const t = reducedMotion() ? 0 : ms / 1000;
-    if (!bg.naturalWidth) return;
-    c.drawImage(bg, 0, roof ? bg.height / 2 : 0, bg.width, bg.height / 2, 0, 0, 320, 180);
-    if (!roof)
-      for (let i = 0; i < 96; i++)
-        rect(130 + ((i * 37) % 113), (i * 7 + t * (8 + (i % 11))) % 69, 0.22, 1 + (i % 4), "#bde8ff55");
-    else {
-      light(243, 16, 4 + Math.sin(t * 3), "#ff153ac9");
-      for (let i = 0; i < 40; i++)
-        rect(63 + ((i * 113) % 172), 89 + ((i * 7) % 41), 2 + Math.sin(i + t * 2), 0.28, "#ffd5ee68");
-      light(284, 103, 32, "rgba(240,25,60," + (0.18 + 0.09 * Math.cos(t * 6)) + ")");
-    }
-    const seats = roof ? terrace : lounge;
-    for (const [i, p] of seats.entries()) {
-      if (roof && i < 3) continue;
-      if (roof || i < 4) chair(p.x, p.y, false);
-    }
-    const players = [...s.players].sort((a, b) => a.y - b.y);
-    for (const p of players) if (p.y < 134 || (roof && p.seat !== null)) person(p, t);
-    if (!roof) {
-      oval(142, 144, 86, 20, "#10091566");
-      for (const x of [82, 199]) {
-        rect(x, 140, 5, 14, black);
-        rect(x + 1, 149, 0.65, 5, gold);
-        rect(x, 153, 5, 1, gold);
-      }
-      for (const [dy, color] of [
-        [4, black],
-        [3, "#682c29"],
-        [1, gold],
-        [0, "#371720"],
-      ] as const) {
-        c.beginPath();
-        c.roundRect(61, 126 + dy, 162, 20, 10);
-        c.fillStyle = color;
-        c.fill();
-      }
-      const grain = c.createLinearGradient(0, 126, 0, 146);
-      grain.addColorStop(0, "#250e1a");
-      grain.addColorStop(0.45, "#70352f");
-      grain.addColorStop(1, "#230e17");
-      c.beginPath();
-      c.roundRect(62, 126.5, 160, 19, 9);
-      c.fillStyle = grain;
-      c.fill();
-      c.lineWidth = 0.32;
-      c.strokeStyle = gold;
-      c.stroke();
-      for (let i = 0; i < 115; i++)
-        rect(72 + ((i * 173) % 126), 127 + ((i * 37) % 179) / 10, 1 + (i % 13), 0.12, "#ffcf8d1c");
-      glass(137, 137);
-      glass(148, 137);
-      oval(118, 136, 3, 1.2, "#160e1899");
-      rect(116, 135, 5, 0.5, "#f3d6b0");
-      rect(116, 135, 0.6, 0.5, "#ff5730");
-      for (let i = 0; i < 24; i++) {
-        const age = (t * 6 + i) % 24;
-        oval(
-          116 + (Math.sin(age * 0.32 + t) * age) / 10,
-          135 - age * 0.72,
-          0.3 + age * 0.022,
-          0.8,
-          "rgba(235,224,217," + (0.19 - age * 0.007) + ")",
+  function ripple(x: number, y: number, t: number) {
+    for (let i = 0; i < 2; i++) {
+      const phase = (t * 0.52 + i * 0.5) % 1;
+      const radius = 6 + phase * 10;
+      for (let j = 0; j < 30; j++) {
+        if ((j + i) % 6 === 2) continue;
+        const angle = (j * Math.PI) / 15;
+        box(
+          Math.round(x + radius * Math.cos(angle)),
+          Math.round(y + radius * 0.25 * Math.sin(angle)),
+          2,
+          0.5,
+          phase > 0.7 ? "#649dff77" : "#9cefffca",
         );
       }
-      for (const x of [108, 177]) {
-        light(x, 136, 20, "#ffb24388");
-        oval(x, 137, 4, 1, gold);
-        rect(x - 0.5, 129, 1, 8, gold);
-        oval(x, 129, 5, 2.3, "#158565");
-        rect(x - 5, 129, 10, 1, "#fff4ae");
+    }
+  }
+  // Draw the glass edge and chrome lamp over seated sprites from the same plate.
+  function foreground(plate: HTMLCanvasElement, points: number[][]) {
+    c.save();
+    c.beginPath();
+    for (const [x, y] of points) c.lineTo(x, y);
+    c.closePath();
+    c.clip();
+    c.drawImage(plate, 0, 0, 320, 180);
+    c.restore();
+  }
+  function scenery(s: Snapshot, out: boolean, t: number, now: number) {
+    const beacons = out
+      ? [
+          [209, 11],
+          [209, 30],
+          [172, 31],
+          [235, 35],
+          [282, 48],
+          [70, 50],
+        ]
+      : [
+          [171, 10],
+          [171, 22],
+          [149, 29],
+          [205, 25],
+          [52, 36],
+        ];
+    for (const [i, [x, y]] of beacons.entries()) {
+      if ((t + i * 0.21) % 2.4 < 0.45) sparkle(x, y, 1.5, "#ff315d");
+    }
+    for (let i = 0; i < 23; i++) {
+      const k = (t * 0.46 + i * 0.23) % 1;
+      if (k > 0.24) continue;
+      const x = 23 + ((i * 59) % 270),
+        y = 9 + ((i * 13) % 56);
+      if (!out && (x - 19) % 58 > 45) continue;
+      sparkle(x, y, 0.5 + Math.round(1.5 * Math.sin(k * 13)), "#9abfff");
+    }
+    const deckY = out ? 99 : 92;
+    for (const x of out ? [247, 284] : [255, 274]) {
+      const a = Math.floor(t * 10) * 0.42;
+      box(x + Math.round(4 * Math.cos(a)), deckY + Math.round(Math.sin(a)), 1, 0.5, "#fff4e1");
+    }
+    for (let i = 0; i < 9; i++) {
+      const h = 1 + Math.floor(1.4 + 1.4 * Math.cos(i * 13 + Math.floor(t * 8)));
+      box((out ? 259 : 254) + i, out ? 103 - h : 101 - h, 0.5, h, "#ff1a48");
+    }
+    if (out) {
+      for (let i = 0; i < 34; i++) {
+        const x = 212 + ((i * 29) % 106),
+          y = 150 + ((i * 13) % 30);
+        const phase = (t * 0.45 + i * 0.123) % 1;
+        if (phase < 0.07) sparkle(x, y, 1.5, "#ddeeff");
+        else if (phase < 0.6) box(x + Math.round(Math.sin(t + i) * 2), y, 2 + (i % 4), 0.5, "#76d9ff78");
       }
-      for (const p of players)
-        if (p.seat !== null) {
-          const x = p.x,
-            y = p.seat < 4 ? 130 : 136;
-          if (p.reading) {
-            rect(x - 7.5, y - 2.8, 15, 6.5, "#9c5036");
-            rect(x - 7, y - 3, 14, 5.6, "#f6ddac");
-            rect(x, y - 3, 0.5, 6, "#845743");
-            for (let j = 0; j < 3; j++) {
-              rect(x - 5, y - 2 + j * 1.4, 4, 0.4, "#af8063");
-              rect(x + 1, y - 2 + j * 1.4, 4, 0.4, "#af8063");
-            }
-            const turn = (t + p.seat) % 8;
-            if (turn < 1) {
-              const w = 6 * Math.cos(turn * Math.PI);
-              rect(x, y - 3 - Math.sin(turn * Math.PI), w, 5.5, "#fff4ce");
-            }
-          } else {
-            oval(x, y, 2, 1.3, "#ffe6bf");
-            oval(x, y - 0.5, 1.4, 0.7, "#562421");
-          }
+      sparkle(60, 136, 1.5 + Math.sin(t * 3), "#ffdebf");
+    } else {
+      sparkle(72, 94, 1.5 + Math.sin(t * 3), "#ffdebf");
+      for (let i = 0; i < 8; i++) {
+        const k = (t * 0.4 + i / 8) % 1;
+        box(87 + Math.sin(13 * k + t) * 1.2, 99 - k * 13, 0.75, 2, "#eacafb55");
+      }
+      if (s.timer.running || s.timer.paused) {
+        c.save();
+        c.translate(27, 94);
+        c.transform(1, -0.18, 0, 1, 0, 0);
+        box(-8.5, -8, 16.5, 16, "#07091a");
+        c.fillStyle = "#e3fbff";
+        c.textAlign = "center";
+        c.font = "bold 5px monospace";
+        c.fillText(clockText(s.timer, now), 0, 1.5, 16);
+        box(
+          -7,
+          4,
+          14 * (1 - Math.max(0, s.timer.running ? s.timer.endsAt - now : s.timer.remaining) / s.timer.duration),
+          0.75,
+          "#fd2451",
+        );
+        c.restore();
+      } else box(19, 85 + (Math.floor(t * 8) % 16), 15, 0.5, "#f5faff55");
+    }
+  }
+
+  function seatHeight(p: PlayerState, out: boolean) {
+    if (p.seat === null) return 0;
+    if (out) return byPool(p.seat) ? -4 : 0;
+    if (p.seat === 0 || p.seat === 4) return -9;
+    return p.seat < 4 ? -2 : 0;
+  }
+  // Smooth each remote position between network ticks. Seats always snap.
+  const previous = new Map<string, { x: number; y: number }>();
+  return (
+    s: Snapshot,
+    out: boolean,
+    now: number,
+    chat: Map<string, { text: string; end: number }>,
+    offset: number,
+  ) => {
+    const plate = out ? roof : room;
+    if (plate.width !== 1280) return;
+    const still = reducedMotion(),
+      t = still ? 0 : (now + offset) / 1000;
+    c.drawImage(plate, 0, 0, 320, 180);
+    scenery(s, out, t, now + offset);
+    const players = [...s.players].sort((a, b) => a.y - b.y);
+    for (const id of previous.keys()) if (!s.roster[id]) previous.delete(id);
+    function person(p: PlayerState) {
+      const sit = p.seat !== null,
+        pool = out && byPool(p.seat),
+        rear = !out && sit && p.seat! >= 1 && p.seat! <= 3;
+      const toast = p.emote === "🥂" || p.emote === "🍸";
+      const read = !out && sit && (p.reading || (s.timer.running && s.timer.mode === "focus"));
+      const step = p.moving && !sit ? [0, 1, 0, -1][Math.floor(t * 9) % 4] : 0;
+      const prev = previous.get(p.id);
+      let { x, y } = p;
+      if (prev && p.id !== s.you && !sit && p.moving && Math.hypot(x - prev.x, y - prev.y) < 16) {
+        x = prev.x + (x - prev.x) * 0.48;
+        y = prev.y + (y - prev.y) * 0.48;
+      }
+      previous.set(p.id, { x, y });
+      x = Math.round(x * 2) / 2;
+      y = Math.round(y * 2) / 2;
+      const bob = p.emote === "🎶" && !sit ? Math.round(Math.sin(t * 7)) : 0;
+      if (!sit) {
+        box(x - 7, y - 1, 14, 2, "#03031691");
+        box(x - 5, y - 1.5, 10, 3, "#03031666");
+      }
+      const tape = out && tapeSeat(p.seat);
+      const pose = toast && sit ? "toast" : read ? "read" : pool ? "pool" : sit ? "sit" : "stand";
+      const sprite = frame(p.look, tape ? 1 : p.mug, p.dir, pose, step);
+      y += seatHeight(p, out);
+      c.drawImage(sprite, x - 14, y - 40 + bob, 28, 42);
+      if (pose === "read" && !still) {
+        const turn = (t + (p.seat ?? 0)) % 8;
+        if (turn < 0.8) {
+          const pageX = x + (p.dir === "right" ? 6 : p.dir === "left" ? -6 : 0);
+          const page = Math.round(Math.cos(turn * 4) * 6);
+          box(pageX, y - 17 - Math.round(Math.sin(turn * 4) * 2), page, 6, "#fff3d2");
         }
-    } else
-      for (const x of [74, 225]) {
-        oval(x, 157, 9, 2, black);
-        rect(x - 2, 144, 4, 13, black);
-        rect(x - 1.5, 144, 0.6, 13, gold);
-        oval(x, 144, 18, 5, black);
-        oval(x, 143, 18, 4, gold);
-        oval(x, 143, 17.5, 3.6, "#412131");
-        light(x, 140, 14, "#ff983875");
-        rect(x - 1, 138, 2, 5, "#ffeeb3");
-        glass(x - 8, 144);
-        glass(x + 8, 144);
       }
-    for (const p of players) if (p.y >= 134 && !roof && p.seat !== null) person(p, t);
-    if (!roof) for (const p of lounge.slice(4)) chair(p.x, p.y, true);
-    for (const p of players) if (p.y >= 134 && p.seat === null) person(p, t);
+      if (pool) ripple(x, y, t);
+      if (tape && (t + p.x) % 4 < 2) {
+        const dy = Math.round(((t + p.x) % 4) * 2);
+        box(x + 10, y - 32 - dy, 2, 2, "#ff5179");
+        box(x + 11, y - 36 - dy, 1, 5, "#ff5179");
+        box(x + 12, y - 36 - dy, 2, 1, "#ff5179");
+      }
+      if (toast) sparkle(x + (p.dir === "left" ? -9 : 9), y - 19, 2, "#ffbc77");
+      if (rear)
+        foreground(plate, [
+          [x - 14, 135],
+          [x + 14, 135],
+          [x + 14, 147],
+          [x - 14, 147],
+        ]);
+      if (!out && p.seat === 0)
+        foreground(plate, [
+          [96, 145],
+          [99, 142],
+          [105, 139],
+          [114, 137],
+          [114, 159],
+          [96, 159],
+        ]);
+      if (!out && p.seat === 4)
+        foreground(plate, [
+          [214, 137],
+          [222, 139],
+          [229, 142],
+          [232, 145],
+          [232, 159],
+          [214, 159],
+        ]);
+    }
+    for (const p of players) if (p.seat !== null) person(p);
+    if (out) {
+      // One tape deck between neighboring listeners.
+      for (const i of [0, 1, 5, 6, 7]) {
+        if (!s.seats[i] || !s.seats[i + 1]) continue;
+        const left = players.find((p) => p.seat === i),
+          right = players.find((p) => p.seat === i + 1);
+        if (!left || !right) continue;
+        const x = (left.x + right.x) / 2,
+          y = i < 3 ? 109 : 144;
+        box(x - 3, y - 2, 6, 5, "#0c0722");
+        box(x - 2.5, y - 1.5, 5, 4, "#e4234a");
+        box(x - 2, y - 1, 4, 2, "#f2d9c3");
+        for (const sign of [-1, 1]) {
+          box(x + sign - 0.5, y - 0.5, 1, 1, "#201837");
+          for (let j = 0; j < 12; j++) box(x + sign * (2.5 + Math.floor(j / 6)), y - j, 0.5, 1, "#eae9ff");
+        }
+      }
+    }
+    if (!out) {
+      foreground(plate, [
+        [176, 135],
+        [172, 133],
+        [171, 129],
+        [174, 125],
+        [180, 125],
+        [183, 129],
+        [182, 133],
+        [178, 135],
+        [178, 141],
+        [176, 141],
+      ]);
+      foreground(plate, [
+        [67, 103],
+        [71, 102],
+        [71, 93],
+        [84, 95],
+        [84, 100],
+        [91, 100],
+        [96, 103],
+        [92, 106],
+        [68, 106],
+      ]);
+    }
+    for (const p of players) if (p.seat === null) person(p);
+    c.textAlign = "center";
+    c.font = "bold 3.5px monospace";
     for (const p of players) {
       const msg = chat.get(p.id),
-        speech = msg && msg.end > ms ? msg.text : "";
-      const label = speech || [p.emote || (p.reading ? "📖" : ""), p.name].join(" ");
-      const width = Math.min(106, label.length * 2.3 + 6),
-        x = Math.max(width / 2, Math.min(320 - width / 2, p.x));
-      const y = p.seat !== null && !roof && p.seat >= 4 && !speech ? 167 : p.y - 34;
-      rect(x - width / 2, y - 4, width, 6, speech ? "#ffe8c9" : "#100913ce");
-      text(label, x, y, 3.6, speech ? black : "#ffe6c2");
+        speech = msg && msg.end > now ? msg.text : "";
+      const label = speech || [p.emote, p.name].filter(Boolean).join(" ");
+      const width = Math.min(124, c.measureText(label).width + 5),
+        x = Math.round(Math.max(width / 2, Math.min(320 - width / 2, p.x)));
+      const y = Math.round(p.y + seatHeight(p, out) - (p.seat === null ? 43 : 40));
+      box(x - width / 2, y - 4.25, width, 6, speech ? "#fff0db" : "#060617e6");
+      if (p.id === s.you) box(x - width / 2, y - 4.25, 0.75, 6, "#ff2b5a");
+      c.fillStyle = speech ? "#170e27" : "#f5f0ff";
+      c.fillText(label, x, y, width - 3);
     }
   };
 }

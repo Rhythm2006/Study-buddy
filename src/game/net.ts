@@ -20,6 +20,7 @@ export class Net {
   }
   onGames: (s: import("../../party/games").GameView) => void = () => {};
   onJam:(jam:import("../../shared/jam").Jam|null)=>void=()=>{};
+  onPhone:(message:import("../../shared/protocol").Phone)=>void=()=>{};
   onKey: (note:number)=>void=()=>{};
   onChat: (id:string,text:string)=>void=()=>{};
   onPositions: (s: import("../../shared/protocol").Positions) => void = () => {};
@@ -64,6 +65,7 @@ export class Net {
         const msg = JSON.parse(ev.data as string) as ServerMsg;
         if (!msg || typeof msg !== "object") return;
         if(msg.t==="key")this.onKey(msg.note);
+        else if(msg.t==="phone")this.onPhone(msg);
         else if(msg.t==="jam")this.onJam(msg.jam);
         else if(msg.t==="chat")this.onChat(msg.id,msg.text);
         else if(msg.t==="positions") this.onPositions(msg);

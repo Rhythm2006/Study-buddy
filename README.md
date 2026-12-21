@@ -5,23 +5,34 @@ Existing rooms default to Sakura. Everyone who joins inherits the owner's choice
 Both worlds use PartyServer on Cloudflare Workers and Durable Objects for shared
 timers, presence, seating and proximity chat.
 
-## After Hours
+## SIDE B · Tokyo 199X
 
-The lounge and rooftop share a clock and a record selection. Click the elevator
-or use the floor button to switch areas. Walk with WASD, arrows or a tap.
+Choose SIDE B in the world selector. Existing night rooms keep their IDs, access
+rules and books. The listening lounge and rooftop share a clock and a record.
+Use the lift to switch floors. Move with WASD, arrows or a tap. On narrow screens
+you can swipe across the scene. Click a seat to walk over or press E nearby.
 
-- Press E near a chair. At the lounge table, P opens a PDF on your device.
-- Press Space for timer controls, G for goals, B for the library and Enter to chat.
-- Enable sound, then walk to the lounge turntable or rooftop decks and press M.
-  The three original Web Audio loops use the room clock. Each listener controls
-  their own sound. Open Keys to play notes with other people on your floor.
-- Wardrobe changes your character and accessory on this device. Film camera
-  downloads the visible scene, including visible chat. Headphones toggle audio,
-  the journal opens goals and the rose sends a reaction.
+- The lounge has five desk chairs and three sofa seats. Press P while seated
+  indoors for a private PDF, Space for timer controls, G for shared goals,
+  B for the library and Enter for proximity chat. The CRT shows the countdown.
+- The rooftop has a sofa, two cocktail chairs and four poolside seats. Sit by
+  the pool or on the sofa for Tape Share. This switches to a separate shared
+  music channel until you stand. Sound is optional on each device.
+- Press M for the record selector or the shared tape. L opens Beat Lab, a
+  room-wide 16-step drum sequencer. Keys plays notes to your floor with 1–8.
+  The three original Web Audio loops use server time. Opening Beat Lab temporarily
+  monitors the main mix even at a Tape Share seat.
+- Tap the rooftop payphone for a private text exchange with someone downstairs.
+  Stay near the phone to receive a reply. Tap the glasses for a toast or
+  use the telescope for a closer look at the skyline.
+- Wardrobe saves your character and accessory locally. Photo and Film camera
+  download the scene as a PNG, including visible chat. Headphones toggle sound,
+  the cassette selects tapes and the rose sends a reaction.
 
-The After Hours client uses Canvas 2D with a generated background atlas,
-procedural character sprites and Web Audio. Sakura uses Phaser 3.
-The room directory adds a world column on first use.
+SIDE B uses Canvas 2D, two generated WebP backgrounds and cached pixel sprites.
+Sakura uses Phaser 3. The room directory adds a world column on first use.
+Run `python3 tests/side_b.py` against a disposable local Wrangler instance with
+the same dependencies and LOBBY_PORT setting as `tests/movement.py`.
 
 **Live:** https://cozy-study.cozy-study.workers.dev
 

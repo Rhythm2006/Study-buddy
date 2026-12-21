@@ -137,7 +137,7 @@ function lobby({ user, rooms }: Result) {
  <div class="columns"><section><div class="heading"><h2>Study rooms</h2><button id="refresh">Refresh</button></div>
  <div id="list"></div></section><aside><form class="paper" id="create"><h2>Make a room</h2>
  <label>Room name<input name="title" required maxlength="48" placeholder="Moonlight study club"></label>
- <label>World<select name="world"><option value="sakura">Sakura · Study cottage</option><option value="night">After Hours · Hong Kong, 1997</option></select></label>
+ <label>World<select name="world"><option value="sakura">Sakura · Study cottage</option><option value="night">SIDE B · Tokyo, 199X</option></select></label>
  <label>Who can join?<select name="mode"><option value="private">Private · invite link</option><option value="public">Public · anyone signed in</option></select></label>
  <button class="gold">Create room</button><p>After seven consecutive days empty, a room and its PDFs are permanently deleted. A solo visit counts.</p></form>
  <form class="paper" id="join"><label>Room code or invite link<input name="code" required placeholder="Paste an invite"></label><button>Join room</button></form></aside></div><dialog class="paper"></dialog><div role="alert"></div>`;
@@ -169,7 +169,7 @@ function lobby({ user, rooms }: Result) {
       card.append(label);
       const sub = document.createElement("small");
       sub.textContent =
-        (r.world==="night"?"AFTER HOURS · ":"SAKURA · ") + (r.mine ? "YOURS · " : "") +
+        (r.world==="night"?"SIDE B · ":"SAKURA · ") + (r.mine ? "YOURS · " : "") +
         (r.mode === "legacy" ? "UNLISTED" : r.mode.toUpperCase()) +
         "  ·  " +
         r.online +

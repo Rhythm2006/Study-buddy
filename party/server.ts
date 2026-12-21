@@ -1,4 +1,4 @@
-import { lounge, terrace, nightBlocked } from "../shared/night";
+import { lounge, terrace, nightBlocked, arrival, nearDeck, nearPhone, tapeSeat, togglePad, instruments } from "../shared/night";
 import { invite, type Jam } from "../shared/jam";
 import { Directory, SESSION } from "./directory";
 export { Directory };
@@ -207,11 +207,14 @@ export class StudyRoom extends Server<Env> {
     if(this.games.leave(p.id)) this.sendGames();
     if (outside) this.outside.add(p.id);
     else this.outside.delete(p.id);
-    Object.assign(p, { x: this.night?24:outside ? 278 : ROOM_GATE.x + 8, y: this.night?114:outside ? 174 : ROOM_GATE.y + 7, moving: false, dir: "down" });
+    Object.assign(p, { ...(this.night ? arrival(outside) : {x:outside ? 278 : ROOM_GATE.x + 8, y:outside ? 174 : ROOM_GATE.y + 7}), moving: false, dir: "down" });
   }
 
   private night=false;
   private track=0;
+  private tape=1;
+  private pattern = instruments.map(()=>0);
+  private lastPad = new Map<string,number>();
   private lastKey = new Map<string,number>();
   private activeUsers = new Set<string>();
   private accounts=new Map<string,{id:string,key:string}>();
@@ -260,17 +263,21 @@ export class StudyRoom extends Server<Env> {
       conn.close(4003,"Already in room");
       return;
     }
-    this.night=user.world==="night";
+    if (user.world==="night" && !this.night) {
+      this.night=true;
+      this.seats=lounge.map(()=>null);
+      this.gardenSeats=terrace.map(()=>null);
+    }
     this.activeUsers.add(user.id);
     this.accounts.set(conn.id,{id:user.id,key});
     this.players.set(conn.id, {
       id: conn.id,
       name: user.name,
-      look: Math.floor(Math.random() * 8),
+      look: Math.floor(Math.random() * (this.night?6:8)),
       pet: "none", petName: "", mug: 0,
-      x: 160,
-      y: 162,
-      dir: "up",
+      x: this.night ? [161,205,139,183,258][(this.players.size)%5] : 160,
+      y: this.night ? 114 : 162,
+      dir: this.night ? "down" : "up",
       moving: false,
       seat: null,
       emote: null,
@@ -312,9 +319,35 @@ export class StudyRoom extends Server<Env> {
         }
         return;
       }
+      case "pad":
+        if (!this.night || now-(this.lastPad.get(p.id)??0)<45) return;
+        if (togglePad(this.pattern,msg.pad)) {
+          this.lastPad.set(p.id,now);
+          this.needsSnapshot=true;
+        }
+        return;
+      case "tape":
+        if(this.night && outside && tapeSeat(p.seat) && Number.isInteger(msg.track) && msg.track>=0 && msg.track<3){
+          this.tape=msg.track;
+          this.needsSnapshot=true;
+        }
+        return;
+      case "phone": {
+        if(!this.night || typeof msg.text!=="string" || now-(this.lastChat.get(p.id)??0)<1000)return;
+        const target = this.players.get(msg.to);
+        if(!target || this.outside.has(target.id)===outside)return;
+        const caller=outside?p:target;
+        if(!nearPhone(caller.x,caller.y))return;
+        const text=cleanText(msg.text,120);
+        if(!text)return;
+        this.lastChat.set(p.id,now);
+        const data=JSON.stringify({t:"phone",from:p.id,by:p.name,text});
+        for(const c of this.getConnections())if(c.id===target.id)c.send(data);
+        return;
+      }
       case "track":
         if(this.night && Number.isInteger(msg.track) && msg.track>=0 && msg.track<3 &&
-          Math.hypot(p.x-(outside?284:77),p.y-105)<36){
+          nearDeck(p.x,p.y,outside)){
           this.track=msg.track;
           this.needsSnapshot=true;
         }
@@ -360,12 +393,12 @@ export class StudyRoom extends Server<Env> {
 
         p.pet = petChoice(msg.pet);
         p.petName = cleanText(String(msg.petName ?? ""), 16);
-        p.mug = Number.isInteger(msg.mug) && msg.mug! >= 0 && msg.mug! < 4 ? msg.mug! : 0;
+        p.mug = Number.isInteger(msg.mug) && msg.mug! >= 0 && msg.mug! < (this.night ? 5 : 4) ? msg.mug! : 0;
         if (this.home.offset === null && typeof msg.offset === "number" && Number.isInteger(msg.offset) && Math.abs(msg.offset) <= 840) {
           this.home.offset = msg.offset;
           void this.ctx.storage.put("home", this.home);
         }
-        p.look = Number.isFinite(msg.look) ? Math.abs(msg.look | 0) % 8 : p.look;
+        p.look = Number.isFinite(msg.look) ? Math.abs(msg.look | 0) % (this.night?6:8) : p.look;
         if(!this.night)this.ctx.waitUntil(this.directory.profile(this.accounts.get(p.id)!.id,p.look,p.pet));
         this.needsSnapshot = true;
         return;
@@ -483,6 +516,7 @@ export class StudyRoom extends Server<Env> {
     if (this.games.leave(conn.id)) this.sendGames();
     this.lastChat.delete(conn.id);
     this.lastKey.delete(conn.id);
+    this.lastPad.delete(conn.id);
     this.lastGift.delete(conn.id);
     this.players.delete(conn.id);
     this.goals.delete(conn.id);
@@ -601,6 +635,8 @@ export class StudyRoom extends Server<Env> {
       you,
       room: this.name,
       track:this.night?this.track:undefined,
+      tape:this.night && outside?this.tape:undefined,
+      pattern:this.night?this.pattern:undefined,
       goals:Object.fromEntries(this.goals),
       roster: Object.fromEntries([...this.players.values()].map(p => [p.id,p.name])),
       seatedCount: this.seats.filter(Boolean).length + this.gardenSeats.filter(Boolean).length,
