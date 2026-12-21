@@ -1,0 +1,145 @@
+.night #stage {
+  background: radial-gradient(ellipse, #410f22, #0d090f 75%);
+  padding: 74px 0 82px;
+}
+.night #game canvas {
+  width: min(100vw, calc((100dvh - 156px) * 1.77778));
+  height: auto;
+  image-rendering: auto;
+  box-shadow: 0 0 60px #9e463822;
+  cursor: crosshair;
+}
+.night #hud {
+  padding: 0;
+  color: #f6e9d0;
+  font-family: Georgia, serif;
+}
+.night #hud header,
+.night #hud nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+.night #hud header {
+  min-height: 74px;
+  padding: 8px 3vw;
+  border-bottom: 1px solid #ffdd9926;
+  background: #100c11dd;
+}
+.night #hud header div {
+  margin-right: auto;
+}
+.night #hud small {
+  display: block;
+  font: 10px monospace;
+  letter-spacing: 2.6px;
+  color: #e4aa79;
+}
+.night #hud strong {
+  font: italic 28px Georgia;
+  color: #ffd3be;
+}
+.night #hud button,
+.night #hud a {
+  pointer-events: auto;
+  cursor: pointer;
+  text-decoration: none;
+  color: #f9e4c8;
+  background: #20171ccf;
+  border-radius: 6px;
+  padding: 9px 13px;
+  border: 1px solid #be966542;
+  font: 13px system-ui;
+  white-space: nowrap;
+}
+.night #hud button:hover,
+.night #hud a:hover {
+  background: #59332e;
+  border-color: #faab68;
+}
+.night #hud #venue {
+  color: #a7dac4;
+  border-color: #5d988354;
+}
+.night #hud #clock {
+  font: 15px monospace;
+  color: #fbd58e;
+  text-transform: uppercase;
+}
+.night #hud #lift,
+.night #hud #local {
+  background: #963e42;
+}
+.night #hud footer {
+  background: #0f0a0ee6;
+  text-align: center;
+  padding: 10px 0 14px;
+}
+.night #guide {
+  margin-bottom: 8px;
+  font: italic 15px Georgia;
+  color: #ddb999;
+}
+.night-panel button {
+  margin: 4px;
+}
+@media (max-width: 900px) {
+  .night #hud header,
+  .night #hud nav {
+    gap: 4px;
+  }
+  .night #hud button,
+  .night #hud a {
+    font: 11px system-ui;
+    padding: 7px;
+  }
+  .night #hud strong {
+    font-size: 21px;
+  }
+  .night #hud small {
+    font-size: 8px;
+  }
+  .night #hud #clock {
+    font-size: 11px;
+  }
+}
+@media (max-height: 510px) {
+  .night #hud header {
+    min-height: 38px;
+    padding: 3px;
+  }
+  .night #hud footer {
+    padding: 3px;
+  }
+  .night #guide,
+  .night #hud small {
+    display: none;
+  }
+  .night #stage {
+    padding: 40px 0;
+  }
+  .night #game canvas {
+    width: min(100vw, calc((100dvh - 80px) * 1.77778));
+  }
+}
+.night-keys {
+  display: flex;
+  margin: 20px 0;
+}
+.night-keys button {
+  flex: 1;
+  height: 110px;
+  margin: 1px;
+  padding: 70px 0 0;
+  background: #ffe6be;
+  border: 0;
+  border-radius: 0 0 5px 5px;
+  box-shadow: 0 6px #a8754e;
+  color: #43251e;
+  cursor: pointer;
+}
+.night-keys button:active {
+  transform: translateY(3px);
+}

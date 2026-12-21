@@ -45,6 +45,7 @@ export interface Snapshot {
   you: string;
   room: string;
   goals:Record<string,{text:string;done:boolean}>;
+  track?:number;
   roster: Record<string,string>;
   seatedCount: number;
   players: PlayerState[];
@@ -54,6 +55,8 @@ export interface Snapshot {
 }
 
 export type ClientMsg =
+  | {t:"key";note:number}
+  | {t:"track"; track:number}
   | {t:"goal";text:string;done:boolean}
   | {t:"jam";url:string}
   | {t:"chat";text:string}
@@ -70,4 +73,4 @@ export type ClientMsg =
   | { t: "timer"; action: "start" | "skip" | "reset" };
 
 export type Positions = {t:"positions"; moves:[string,number,number,Dir,boolean][]};
-export type ServerMsg = {t:"jam";jam:import("./jam").Jam|null} | {t:"chat";id:string;text:string} | Positions | import("../party/games").GameView | Snapshot | LibraryEvent | Delivery;
+export type ServerMsg = {t:"key";note:number} | {t:"jam";jam:import("./jam").Jam|null} | {t:"chat";id:string;text:string} | Positions | import("../party/games").GameView | Snapshot | LibraryEvent | Delivery;
