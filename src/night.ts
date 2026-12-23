@@ -12,7 +12,7 @@ import type { PlayerState, Snapshot } from "../shared/protocol";
 import "./night/style.css";
 
 export function enter(room: string, name: string, invite: boolean) {
-  document.title = "SIDE B · Study Buddy";
+  document.title = "Study Buddy · SIDE B";
   const get = (id: string) => document.getElementById(id)!;
   const canvas = document.createElement("canvas");
   const stage = get("game");

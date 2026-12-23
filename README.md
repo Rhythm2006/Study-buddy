@@ -1,4 +1,4 @@
-# cozy study
+# Study Buddy
 
 Study Buddy has two multiplayer worlds. Choose a world when creating a room.
 Existing rooms default to Sakura. Everyone who joins inherits the owner's choice.

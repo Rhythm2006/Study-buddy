@@ -337,6 +337,6 @@ function readerError(err: unknown): string {
     return err.message;
   }
   const name = (err as { name?: string } | null)?.name;
-  if (name === "PasswordException") return "this PDF is locked with a password — cozy study can't open it";
+  if (name === "PasswordException") return "this PDF is locked with a password — Study Buddy can't open it";
   return "couldn't open this PDF — it may be damaged";
 }
