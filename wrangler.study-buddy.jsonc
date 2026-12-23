@@ -1,0 +1,7 @@
+{
+  "name": "study-buddy",
+  "main": "study-buddy.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "services": [{ "binding": "GAME", "service": "cozy-study" }]
+}

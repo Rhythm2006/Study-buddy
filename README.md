@@ -34,7 +34,7 @@ Sakura uses Phaser 3. The room directory adds a world column on first use.
 Run `python3 tests/side_b.py` against a disposable local Wrangler instance with
 the same dependencies and LOBBY_PORT setting as `tests/movement.py`.
 
-**Live:** https://cozy-study.cozy-study.workers.dev
+**Live:** https://study-buddy.cozy-study.workers.dev
 
 ## Run it
 
@@ -171,10 +171,10 @@ npm run deploy       # typecheck + vite build + wrangler deploy
 ```
 
 That uploads the Worker (`cozy-study`), its `StudyRoom` Durable Object and the
-built client in `dist/` as static assets. Everything is served from one host:
+built client in `dist/` as static assets. The public address forwards to this Worker via a service binding. Run `npx wrangler deploy -c wrangler.study-buddy.jsonc` only when changing the forwarding Worker.
 
 ```
-https://cozy-study.cozy-study.workers.dev
+https://study-buddy.cozy-study.workers.dev
 ```
 
 (`<worker-name>.<your-workers-dev-subdomain>.workers.dev`, both configurable in
